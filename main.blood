@@ -180,13 +180,17 @@ fn metrics_for(sh: ui.Window, face: u8, headless: bool) -> ui.terminal.CellMetri
 }
 
 /// Starts a shell for pane `id`. PowerShell 7 first, then Windows PowerShell.
+/// The prompt for shells in Yuukii only: `@` marks a folder whose repository has a remote.
+/// It runs after the user's profile, and it has no double quotes so that it passes as one argument.
+pub const PROMPT: str = "function global:prompt { $$c = $$global:LASTEXITCODE; $$m = ''; if (git remote 2>$$null) { $$m = '@ ' }; $$global:LASTEXITCODE = $$c; $$e = [char]27; $$e + '[36m' + $$m + $$e + '[0m' + $$PWD.Path + '> ' }"
+
 fn start_pane(app: App, id: u64, mut shells: Vec<ui.terminal.LocalSession>) -> Option<Pane> needs { pty.PtySys, std.os.Libc } {
     let r = pane_rect(0u64, app.layout.pane_count(), app.win_w, app.win_h)
     let size = app.metrics.grid_for(r.w, r.h)
     let programs = ["pwsh.exe", "powershell.exe"]
     for i in 0u64..2u64 {
         try {
-            let session = ui.terminal.LocalSession.spawn(programs[i], ["-NoLogo"], ".", size)?
+            let session = ui.terminal.LocalSession.spawn(programs[i], ["-NoLogo", "-NoExit", "-Command", PROMPT], ".", size)?
             let state = ui.terminal.PaneState.new(size.rows, size.cols, ui.terminal.ThemeKind.Dark)
             state.set_metrics(app.metrics, FONT_PT)
             state.mono_face = app.face

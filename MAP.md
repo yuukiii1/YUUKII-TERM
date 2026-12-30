@@ -40,6 +40,7 @@ Ctrl+Shift+T new tab, D split, W close pane, E next theme, M animations on or of
 - `close_tab(app, shells, tab, window) -> bool`: closes each pane of a tab; false for the last pane.
 - `bind_font(window) -> face`: "CaskaydiaCove NFM", else "CaskaydiaMono NFM", else default mono; used by `run`.
 - `metrics_for(window, face, headless) -> CellMetrics`: cell size and display scale; used by `run`.
+- `PROMPT`: PowerShell prompt of Yuukii shells: `@ ` when the folder has a git remote, then the path; used by `start_pane`.
 - `start_pane(app, id, shells) -> Option<Pane>`: starts `pwsh.exe`, else `powershell.exe`; used by `add_pane`.
 - `relayout(app, shells, now, actions, window)`: sends size and focus to visible panes, marks redraw.
 - `flush(app, shells, k, now, actions, window)`: does pane actions: PTY write and resize, clipboard copy and paste.
