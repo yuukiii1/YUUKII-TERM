@@ -1,0 +1,116 @@
+namespace yuukii
+
+const FONT_PT: f32 = 14.0
+
+struct App { pane: ui.terminal.PaneState }
+
+fn draw(app: App, mut v: ui.View<u8>) {
+    v.stack("root", ui.Box.fill()) { mut v => ui.terminal.view_pane(app.pane, mut v) }
+}
+
+fn metrics_for(sh: ui.Window) -> ui.terminal.CellMetrics needs { ui.WindowHost } {
+    let cell_w = sh.measure_text("MMMMMMMMMM", FONT_PT, ui.FACE_MONO, "") / 10.0
+    let cell_h: f32 = 18.0
+    let ascent: f32 = 13.0
+    let descent: f32 = 4.0
+    if sh.font_metrics(FONT_PT, ui.FACE_MONO) is .Some(fm) {
+        cell_h = fm.line_h() * 1.12
+        ascent = fm.ascent
+        descent = fm.descent
+    }
+    ui.terminal.CellMetrics { cell_w, cell_h, ascent, descent, pad_x: 8.0, pad_y: 6.0, scale_factor: 1.0 }
+}
+
+fn pump(mut app: App, mut session: ui.terminal.LocalSession, mut sh: ui.Window, shot: Option<str>) needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Clock } fails { std.sys.IoError } {
+    let scene = ui.Scene.open<u8>(512u64, 900.0, 560.0)
+    let actions: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
+    let rx = std.bytes.Bytes.with_capacity(65536u64)
+    let tracker = ui.terminal.InputTracker.new()
+    let events = std.buf.filled<ui.engine.HostEvent>(64u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
+    let ptr_x: f32 = 0.0
+    let ptr_y: f32 = 0.0
+    let open = true
+    let start = std.sys.Clock.now()
+    while open {
+        let now = std.sys.Clock.now()
+        rx.clear()
+        let got = session.poll_read(mut rx)?
+        if got is .Eof { open = false }
+        if rx.len() > 0u64 { app.pane.feed(rx.view_of(), now, mut actions) }
+        app.pane.tick(now, mut actions)
+
+        let count = sh.poll(if rx.len() > 0u64 { 0u64 } else { 10u64 }, mut std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 64u64))
+        for i in 0u64..count {
+            let ev = events.get(i)
+            if ev.kind == ui.engine.EV_QUIT { open = false }
+            if ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_UP {
+                ptr_x = ev.a.to_f32() / 16.0
+                ptr_y = ev.b.to_f32() / 16.0
+            }
+            let ctx = ui.terminal.InputContext { has_selection: app.pane.selection is .Some(_) }
+            if ui.terminal.translate_host_event(ev, app.pane.metrics, app.pane.term.size(), ptr_x, ptr_y, ctx, "", mut tracker) is .Some(input) {
+                app.pane.handle_input(input, std.sys.Clock.now(), mut actions)
+            }
+        }
+
+        for a in actions {
+            match a {
+                .SendBytes(b) => { let _ = session.send(b.view_of())? }
+                .ResizePty { size, pixels } => session.resize(size, pixels)?
+                .CopyText(t) => { let _ = sh.clipboard_write(t) }
+                _ => {}
+            }
+        }
+        actions.clear()
+
+        if app.pane.dirty {
+            app.pane.dirty = false
+            scene.invalidate()
+            let kind = scene.step_host_with(app, mut sh, draw)
+            let _ = sh.present(mut scene, kind, scene.wants_frame())
+        }
+        if shot is .Some(path) && now - start > 5_000_000_000u64 {
+            let _ = sh.screenshot(path)
+            open = false
+        }
+    }
+}
+
+fn run(shot: Option<str>) -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Clock } fails { std.sys.IoError } {
+    let mode = if shot is .Some(_) {
+        ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x }
+    } else {
+        ui.SurfaceMode.Standard { min_w_pt: 320.0, min_h_pt: 200.0 }
+    }
+    let win_w: f32 = 900.0
+    let win_h: f32 = 560.0
+    let sh = ui.Window.open(win_w, win_h, "Yuukii", ui.tokens.Theme.Dark, mode)
+    if !sh.is_open() { return 1u8 }
+    let metrics = metrics_for(sh)
+    let size = metrics.grid_for(win_w, win_h)
+    let pane = ui.terminal.PaneState.new(size.rows, size.cols, ui.terminal.ThemeKind.Dark)
+    pane.set_metrics(metrics, FONT_PT)
+    let session = ui.terminal.LocalSession.spawn("powershell.exe", ["-NoLogo"], ".", size)?
+    let app = App { pane: move pane }
+    let code: u8 = try {
+        pump(mut app, mut session, mut sh, shot)?
+        0u8
+    } catch {
+        std.sys.IoError { .. } => 1u8,
+    }
+    let _ = session.kill_and_close()
+    sh.close()
+    code
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Clock.Live, std.sys.SystemEnv } {
+        let args = std.os.args()
+        let shot: Option<str> = if args.len() > 1u64 && args[0u64] == "--screenshot" { .Some(args[1u64].clone()) } else { .None }
+        try {
+            run(shot)?
+        } catch {
+            std.sys.IoError { .. } => 1u8,
+        }
+    }
+}
