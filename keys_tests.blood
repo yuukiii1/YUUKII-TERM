@@ -41,3 +41,17 @@ test "zoom, tab number and shell keys" {
     assert command_for(51i32, vt.KeyMods { alt: true }) == .Some(Cmd.GoTab(2u64))
     assert command_for(51i32, vt.KeyMods {}) == .None
 }
+
+test "ctrl v pastes without taking plain v or ctrl shift v" {
+    assert on_windows(118i32, WIN_CTRL) == .Some(Cmd.Paste)
+    assert on_windows(86i32, WIN_CTRL) == .Some(Cmd.Paste)
+    assert on_windows(118i32, 0u32) == .None
+    assert on_windows(118i32, WIN_CTRL | WIN_SHIFT) == .None
+}
+
+test "ctrl z undoes without taking plain z or ctrl shift z" {
+    assert on_windows(122i32, WIN_CTRL) == .Some(Cmd.Undo)
+    assert on_windows(90i32, WIN_CTRL) == .Some(Cmd.Undo)
+    assert on_windows(122i32, 0u32) == .None
+    assert on_windows(122i32, WIN_CTRL | WIN_SHIFT) == .None
+}

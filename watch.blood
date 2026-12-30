@@ -2,8 +2,9 @@ namespace yuukii
 
 /// The one hidden PowerShell process of Yuukii. It runs as a file with two arguments: the request file and the answer file.
 ///
-/// Every 2 seconds it sets the window title `yks:numbers#busy#tools#limits`. `busy` and `tools` have one digit for each shell, in the order the shells started.
+/// Every 2 seconds it sets the window title `yks:numbers#busy#tools#limits#resets#tokens`. `busy` and `tools` have one digit for each shell, in the order the shells started.
 /// A tool digit is 1 for Claude Code, 2 for Codex, 3 for Antigravity (`agy`). `limits` is six used percents: 5 hours and week for each tool, empty when unknown.
+/// `resets` is the time left until each of those six windows resets. `tokens` is the context in percent for each shell, with `~` between them.
 ///
 /// Yuukii asks for changes with the request file: number, rows, cols, picked file, colors, then one folder for each shell (the shown one first) and the word `end`.
 /// The answer file holds the report line, the changed files, one line for each folder and the diff. The title `yk:number` says that it is complete.
@@ -17,20 +18,85 @@ $tab = [string][char]9
 $me = (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId
 $shellNames = 'pwsh.exe', 'powershell.exe', 'cmd.exe', 'bash.exe', 'wsl.exe'
 
-function rx { $t = [long]0; foreach ($i in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) { if ($i.OperationalStatus -eq 'Up' -and $i.GetIPProperties().GatewayAddresses.Count) { $t += $i.GetIPStatistics().BytesReceived } }; $t }
 
 function clip($v) { [Math]::Max(0, [Math]::Min(100, [int][Math]::Round($v))) }
 
-# Claude Code: the claude-hud plugin writes this file while a session runs.
-function claude-limits {
-    $h = Join-Path $HOME '.claude\plugins\claude-hud\usage.json'
-    if ((Test-Path $h) -and (Get-Item $h).LastWriteTime -gt (Get-Date).AddHours(-1)) {
-        $j = Get-Content -Raw $h | ConvertFrom-Json
-        $a = if ($null -ne $j.five_hour.used_percentage) { clip $j.five_hour.used_percentage }
-        $b = if ($null -ne $j.seven_day.used_percentage) { clip $j.seven_day.used_percentage }
-        return "$a,$b"
+# The time left until a reset: `12m`, `1h29m` or `3d11h`.
+function at($t) {
+    if (-not $t) { return '' }
+    $s = ([DateTimeOffset]$t) - [DateTimeOffset]::UtcNow
+    if ($s.TotalDays -ge 1) { "$($s.Days)d$($s.Hours)h" } elseif ($s.TotalHours -ge 1) { "$($s.Hours)h$($s.Minutes)m" } else { "$([Math]::Max(1, $s.Minutes))m" }
+}
+
+function short($n) { if ($n -ge 1000000) { '{0:0.0}M' -f ($n / 1000000) } elseif ($n -ge 1000) { '{0:0}k' -f ($n / 1000) } else { "$n" } }
+
+function num($line, $name) { [long][regex]::Match($line, '"' + $name + '":(\d+)').Groups[1].Value }
+
+# How full the context of one Claude Code process is, in percent. The status line gives it; without that,
+# the last message of the transcript does (it reads only what is new).
+$seenTok = @{}
+function claude-context($id) {
+    $sid = (Get-Content -Raw (Join-Path $HOME ".claude\sessions\$id.json") | ConvertFrom-Json).sessionId
+    if (-not $sid) { return '' }
+    $given = Join-Path $env:APPDATA "yuukii\ctx-$sid.txt"
+    if (Test-Path -LiteralPath $given) { return [string][int](Get-Content -Raw -LiteralPath $given) }
+    $file = @(Get-ChildItem (Join-Path $HOME ".claude\projects\*\$sid.jsonl"))[0]
+    # No transcript yet: nothing was said.
+    if (-not $file) { return '0' }
+    $t = $script:seenTok[$file.FullName]
+    if (-not $t) { $t = @{ pos = [long]0; size = [long]0 }; $script:seenTok[$file.FullName] = $t }
+    $in = [IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite')
+    if ($in.Length -gt $t.pos) {
+        $null = $in.Seek($t.pos, 'Begin')
+        $bytes = [byte[]]::new($in.Length - $t.pos)
+        $got = 0
+        while ($got -lt $bytes.Length) { $n = $in.Read($bytes, $got, $bytes.Length - $got); if ($n -le 0) { break }; $got += $n }
+        # A line that is not complete stays for the next look.
+        $end = if ($got) { [Array]::LastIndexOf($bytes, [byte]10, $got - 1) } else { -1 }
+        if ($end -ge 0) {
+            $t.pos += $end + 1
+            foreach ($line in [Text.Encoding]::UTF8.GetString($bytes, 0, $end).Split("`n")) {
+                # A side agent has its own context.
+                if (-not $line.Contains('"usage":{') -or $line.Contains('"isSidechain":true')) { continue }
+                $u = $line.Substring($line.IndexOf('"usage":{'))
+                $t.size = (num $u 'input_tokens') + (num $u 'cache_creation_input_tokens') + (num $u 'cache_read_input_tokens') + (num $u 'output_tokens')
+            }
+        }
     }
-    ','
+    $in.Dispose()
+    # The transcript does not name the size of the window: past 200k it can only be the large one.
+    $room = if ($t.size -gt 200000) { 1000000 } else { 200000 }
+    [string][int](100 * $t.size / $room)
+}
+
+# Codex writes the size of its last request and of the window in its newest session file.
+function codex-context {
+    $root = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
+    $f = Get-ChildItem (Join-Path $root 'sessions') -Recurse -File -Filter *.jsonl | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $f) { return '' }
+    $m = Select-String -LiteralPath $f.FullName -SimpleMatch '"last_token_usage"' | Select-Object -Last 1
+    if (-not $m) { return '' }
+    $u = $m.Line.Substring($m.Line.IndexOf('"last_token_usage"'))
+    $room = num $u 'model_context_window'
+    if (-not $room) { return '' }
+    [string][int](100 * (num $u 'total_tokens') / $room)
+}
+
+# Claude Code gives its limits to a status line command: `claude-status.ps1` saves them after each answer. The claude-hud plugin writes the same shape.
+function claude-limits {
+    $h = Get-Item (Join-Path $env:APPDATA 'yuukii\claude-usage.json'), (Join-Path $HOME '.claude\plugins\claude-hud\usage.json') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    # Old numbers stay true until their window resets.
+    if ($h -and $h.LastWriteTime -gt (Get-Date).AddDays(-7)) {
+        $j = Get-Content -Raw $h | ConvertFrom-Json
+        $u = foreach ($w in $j.five_hour, $j.seven_day) {
+            if ($null -eq $w.used_percentage) { '' }
+            elseif ($w.resets_at -and [DateTimeOffset]$w.resets_at -lt [DateTimeOffset]::UtcNow) { 0 }
+            else { clip $w.used_percentage }
+        }
+        $r = foreach ($x in $j.five_hour, $j.seven_day) { if ($x.resets_at -and [DateTimeOffset]$x.resets_at -gt [DateTimeOffset]::UtcNow) { at $x.resets_at } else { '' } }
+        return "$($u[0]),$($u[1])|$($r[0]),$($r[1])"
+    }
+    ',|,'
 }
 
 # Codex writes its limits into the session files. A window that already reset is empty again.
@@ -42,20 +108,22 @@ function codex-limits {
         if (-not $m) { continue }
         $r = ($m.Line | ConvertFrom-Json).payload.rate_limits
         $u = '', ''
+        $left = '', ''
         foreach ($w in $r.primary, $r.secondary) {
             if ($null -eq $w.used_percent) { continue }
             $i = if ($w.window_minutes -le 1440) { 0 } else { 1 }
             $u[$i] = if ($w.resets_at -and $w.resets_at -lt $now) { 0 } else { clip $w.used_percent }
+            if ($w.resets_at -gt $now) { $left[$i] = at ([DateTimeOffset]::FromUnixTimeSeconds($w.resets_at)) }
         }
-        return "$($u[0]),$($u[1])"
+        return "$($u[0]),$($u[1])|$($left[0]),$($left[1])"
     }
-    ','
+    ',|,'
 }
 
 # Antigravity gives its quota only to a status line command: `agy-status.ps1` saves it.
 function agy-limits {
     $f = Join-Path $env:APPDATA 'yuukii\agy-usage.json'
-    if (-not (Test-Path $f)) { return ',' }
+    if (-not (Test-Path $f)) { return ',|,' }
     $j = Get-Content -Raw $f | ConvertFrom-Json
     $family = if ($j.model -match 'claude|gpt') { '3p' } else { 'gemini' }
     $u = foreach ($s in '5h', 'weekly') {
@@ -64,29 +132,53 @@ function agy-limits {
         elseif ($b.reset_time -and [DateTimeOffset]$b.reset_time -lt [DateTimeOffset]::UtcNow) { 0 }
         else { clip (100 - 100 * $b.remaining_fraction) }
     }
-    "$($u[0]),$($u[1])"
+    $r = foreach ($s in '5h', 'weekly') { $b = $j.quota."$family-$s"; if ($b.reset_time -and [DateTimeOffset]$b.reset_time -gt [DateTimeOffset]::UtcNow) { at $b.reset_time } else { '' } }
+    "$($u[0]),$($u[1])|$($r[0]),$($r[1])"
+}
+
+# The processes of Yuukii: the app, its shells and all that runs in them.
+function own($all) {
+    $kids = $all | Group-Object ParentProcessId -AsHashTable -AsString
+    $ids = @($script:me); $todo = @($script:me)
+    while ($todo.Count -and $ids.Count -lt 500) {
+        $next = @()
+        foreach ($i in $todo) { foreach ($p in @($kids["$i"])) { if ($p -and $ids -notcontains $p.ProcessId) { $ids += $p.ProcessId; $next += $p.ProcessId } } }
+        $todo = $next
+    }
+    $ids
 }
 
 function system-title {
-    $c = [Math]::Min(100, [int]$script:cpu.NextValue())
-    $m = [int](100 - 100 * $script:pc.AvailablePhysicalMemory / $script:pc.TotalPhysicalMemory)
-    $now = rx
-    $b = [Math]::Max(0, ($now - $script:last) / $script:sw.Elapsed.TotalSeconds)
+    $all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate, CommandLine, ReadTransferCount, WriteTransferCount
+    $ids = own $all
+    # CPU time and bytes since the last look, only of processes that were there then.
+    $cpu = 0.0; $io = 0.0; $mem = 0.0; $now = @{}
+    foreach ($p in Get-Process -Id $ids -ErrorAction SilentlyContinue) { $mem += $p.WorkingSet64; $now["$($p.Id)"] = @($p.TotalProcessorTime.TotalSeconds, 0) }
+    foreach ($p in $all) { if ($now["$($p.ProcessId)"]) { $now["$($p.ProcessId)"][1] = [double]$p.ReadTransferCount + [double]$p.WriteTransferCount } }
+    foreach ($k in $now.Keys) { if ($script:before[$k]) { $cpu += $now[$k][0] - $script:before[$k][0]; $io += $now[$k][1] - $script:before[$k][1] } }
+    $secs = $script:sw.Elapsed.TotalSeconds
     $script:sw.Restart()
-    $script:last = $now
+    $script:before = $now
+    $c = [Math]::Max(0, [Math]::Min(100, [int](100 * $cpu / $secs / [Environment]::ProcessorCount)))
+    $m = if ($mem -ge 1GB) { '{0:0.0}GB' -f ($mem / 1GB) } else { '{0:0}MB' -f ($mem / 1MB) }
+    $b = [Math]::Max(0, $io / $secs)
     $v = if ($b -ge 1MB) { '{0:0.0} MB/s' -f ($b / 1MB) } else { '{0:0} KB/s' -f ($b / 1KB) }
 
     # The process list is the slow part: read it every second time.
     $script:tick++
-    if ($script:tick % 8 -eq 1) { $script:limits = "$(claude-limits),$(codex-limits),$(agy-limits)" }
+    if ($script:tick % 2) {
+        # Real time: the files are small, read them each second look (4 s).
+        $all3 = @("$(claude-limits)", "$(codex-limits)", "$(agy-limits)")
+        $script:limits = ($all3 | ForEach-Object { $_.Split('|')[0] }) -join ','
+        $script:resets = ($all3 | ForEach-Object { $_.Split('|')[1] }) -join ','
+    }
     if ($script:tick % 2) {
     # Shells are the children of Yuukii. A shell is busy when it has a child that is not itself or a console host.
-    $all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate, CommandLine
     $kids = $all | Group-Object ParentProcessId -AsHashTable -AsString
-    $busy = ''; $claude = ''
+    $busy = ''; $claude = ''; $tokens = @()
     $shells = $all | Where-Object { $_.ParentProcessId -eq $me -and $_.ProcessId -ne $PID -and $shellNames -contains $_.Name -and $_.CommandLine -notmatch 'yuukii-alert' } | Sort-Object CreationDate
     foreach ($s in $shells) {
-        $b1 = 0; $c1 = 0
+        $b1 = 0; $c1 = 0; $who = 0
         $todo = @($kids["$($s.ProcessId)"])
         $seen = 0
         while ($todo.Count -and $seen -lt 200) {
@@ -98,14 +190,21 @@ function system-title {
                 if ($p.Name -eq 'claude.exe' -or ($p.Name -eq 'node.exe' -and $p.CommandLine -match '@anthropic-ai[\\/]claude-code')) { $c1 = 1 }
                 elseif ($p.Name -eq 'codex.exe' -or ($p.Name -eq 'node.exe' -and $p.CommandLine -match '@openai[\\/]codex')) { $c1 = 2 }
                 elseif ($p.Name -eq 'agy.exe') { $c1 = 3 }
+                if ($c1) { $who = $p.ProcessId }
             }
             $todo += @($kids["$($p.ProcessId)"])
         }
         $busy += "$b1"; $claude += "$c1"
+        $tokens += "$(if ($c1 -eq 1) { claude-context $who } elseif ($c1 -eq 2) { codex-context })"
     }
-    $script:busy = $busy; $script:claude = $claude
+    $script:busy = $busy; $script:claude = $claude; $script:tokens = $tokens -join '~'
+    } else {
+        # GPU usage as Task Manager shows it: the busiest engine of any GPU.
+        $load = @{}
+        foreach ($x in Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -Property Name, UtilizationPercentage) { if ($x.Name -match '^pid_(\d+)_' -and $ids -contains [int]$Matches[1]) { $load[$x.Name -replace '^pid_\d+_', ''] += $x.UtilizationPercentage } }
+        $script:gpu = "$(clip ([int]($load.Values | Measure-Object -Maximum).Maximum))%"
     }
-    [Console]::Write("$e]0;yks:cpu $c%  ram $m%  $([char]0x2193) $v#$($script:busy)#$($script:claude)#$($script:limits)$bel")
+    [Console]::Write("$e]0;yks:C:$c%  R:$m  G:$($script:gpu)  S:$v#$($script:busy)#$($script:claude)#$($script:limits)#$($script:resets)#$($script:tokens)$bel")
 }
 
 # Changed files of one folder, oldest first, as paths from the top of its repository.
@@ -122,6 +221,30 @@ function counts($top) {
     $h
 }
 
+# git is slow to start: what it said about a folder is kept for a moment, so that shells in one folder and a second click cost nothing.
+$seenGit = @{}
+function state($top) {
+    $k = $script:seenGit[$top]
+    if (-not $k -or $k.clock.ElapsedMilliseconds -gt 1500) {
+        $k = @{ branch = git -C $top rev-parse --abbrev-ref HEAD; ch = changed $top; num = counts $top; clock = [Diagnostics.Stopwatch]::StartNew() }
+        $script:seenGit[$top] = $k
+    }
+    $k
+}
+
+# A long line goes on in the rows below, under its text, so that nothing is cut off.
+function add-row($rows, $head, $text, $cols, $color, $fill) {
+    $width = [Math]::Max(8, $cols - $head.Length)
+    $at = 0
+    do {
+        $part = $head + $text.Substring($at, [Math]::Min($width, $text.Length - $at))
+        if ($fill) { $part = $part.PadRight($cols) }
+        $rows.Add("$([char]27)[${color}m$part$([char]27)[0m")
+        $at += $width
+        $head = ' ' * $head.Length
+    } while ($at -lt $text.Length)
+}
+
 function answer($lines) {
     $n = $lines[0]; $cols = [int]$lines[2]; $pick = $lines[3]
     $muted, $add, $del, $addBg, $delBg = $lines[4].Split('|')
@@ -130,9 +253,8 @@ function answer($lines) {
     $top = git -C $dir rev-parse --show-toplevel
     $branch = ''; $a = 0; $d = 0; $f = ''; $isNew = $false; $age = ''; $list = @()
     if ($top) {
-        $branch = git -C $top rev-parse --abbrev-ref HEAD
-        $ch = changed $top
-        $num = counts $top
+        $s = state $top
+        $branch = $s.branch; $ch = $s.ch; $num = $s.num
         foreach ($v in $num.Values) { $a += $v[0]; $d += $v[1] }
         if ($ch.files.Count) {
             $f = $ch.files[-1]
@@ -155,15 +277,15 @@ function answer($lines) {
         foreach ($l in @($raw)) {
             if ($l -match '^@@ -([0-9]+)[^+]*[+]([0-9]+)') { $o = [int]$Matches[1]; $w = [int]$Matches[2]; $in = $true; continue }
             if (-not $in -or -not $l) { continue }
-            if ($rows.Count -ge 1500) { break }
+            if ($rows.Count -ge 8000) { $rows.Add('(the rest of the file is not shown)'); break }
             $t = $l.Substring(1).Replace($tab, '    ') -replace '[\x00-\x1F\x7F]', ''
             $k = $l[0]
             if ($k -eq '+' -or $k -eq '-') {
                 if ($at -lt 0) { $at = $rows.Count; $line = [Math]::Max($w, 1) }
                 if ($k -eq '+') { $no = $w; $w++; $fa++; $c = "38;2;$add;48;2;$addBg" } else { $no = $o; $o++; $fd++; $c = "38;2;$del;48;2;$delBg" }
-                $rows.Add("$e[${c}m" + ('{0,2} {1}{2}' -f $no, $k, $t).PadRight($cols) + "$e[0m")
+                add-row $rows ('{0,2} {1}' -f $no, $k) $t $cols $c $true
             } elseif ($k -eq ' ') {
-                $rows.Add("$e[38;2;${muted}m" + ('{0,2}  {1}' -f $w, $t) + "$e[0m"); $w++; $o++
+                add-row $rows ('{0,2}  ' -f $w) $t $cols "38;2;$muted" $false; $w++; $o++
             }
         }
     }
@@ -172,9 +294,10 @@ function answer($lines) {
     $per = foreach ($x in $dirs) {
         $t = git -C $x rev-parse --show-toplevel
         if (-not $t) { ''; continue }
-        $br = git -C $t rev-parse --abbrev-ref HEAD
-        $last = (changed $t).files | Select-Object -Last 1
-        if ($last) { $c = (counts $t)[$last]; "$br  $(Split-Path -Leaf $last) +$(if ($c) { $c[0] } else { 0 }) -$(if ($c) { $c[1] } else { 0 })" } else { $br }
+        $s = state $t
+        $br = $s.branch
+        $last = $s.ch.files | Select-Object -Last 1
+        if ($last) { $c = $s.num[$last]; "$br  $(Split-Path -Leaf $last) +$(if ($c) { $c[0] } else { 0 }) -$(if ($c) { $c[1] } else { 0 })" } else { $br }
     }
 
     # The row that the panel shows first: a few rows above the first change.
@@ -185,12 +308,8 @@ function answer($lines) {
     [Console]::Write("$e]0;yk:$n$bel")
 }
 
-$cpu = [Diagnostics.PerformanceCounter]::new('Processor Information', '% Processor Utility', '_Total')
-[void]$cpu.NextValue()
-Add-Type -AssemblyName Microsoft.VisualBasic
-$pc = [Microsoft.VisualBasic.Devices.ComputerInfo]::new()
-$tick = 0; $busy = ''; $claude = ''; $limits = ''
-$last = rx
+$before = @{}
+$tick = 0; $busy = ''; $claude = ''; $limits = ''; $resets = ''; $tokens = ''; $gpu = '-'
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $done = ''
@@ -198,6 +317,6 @@ while (Get-Process -Id $me) {
     $lines = @(Get-Content -LiteralPath $req -Encoding utf8)
     if ($lines.Count -ge 7 -and $lines[-1] -eq 'end' -and $lines[0] -ne $done) { $done = $lines[0]; answer $lines }
     elseif ($clock.Elapsed.TotalSeconds -ge 2) { $clock.Restart(); system-title }
-    else { Start-Sleep -Milliseconds 200 }
+    else { Start-Sleep -Milliseconds 50 }
 }
 "#

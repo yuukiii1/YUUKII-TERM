@@ -1,0 +1,52 @@
+namespace yuukii
+
+fn lit(t: u64) -> u64 {
+    let n: u64 = 0u64
+    for tone in splash_cells(t) {
+        if tone > 0u64 { n += 1u64 }
+    }
+    n
+}
+
+test "the splash starts empty and ends as the mark and the name" {
+    let letters: u64 = 0u64
+    for r in 0u64..10u64 {
+        for c in word_row(r).chars() {
+            if c != '.' { letters += 4u64 }
+        }
+    }
+    let mark: u64 = 0u64
+    for i in 0u64..RECTS {
+        let (x0, x1, y0, y1, _) = piece_rect(i)
+        mark += (x1 - x0 + 1u64) * (y1 - y0 + 1u64)
+    }
+    assert lit(0u64) == 0u64
+    assert lit(SPLASH_MS - 1u64) == mark + letters
+}
+
+fn ink_dots(g: Vec<u64>) -> u64 {
+    let n: u64 = 0u64
+    for i in 0u64..g.len() { if g[i] == 1u64 { n += 1u64 } }
+    n
+}
+
+test "the start screen leaves: the picture empties" {
+    assert ink_dots(splash_cells(SPLASH_MS + OUTRO_MS)) * 4u64 < ink_dots(splash_cells(SPLASH_MS))
+}
+
+test "the top-left logo settles to the dot wordmark" {
+    let expected: u64 = 0u64
+    for r in 0u64..10u64 {
+        for c in word_row(r).chars() {
+            if c != '.' { expected += 1u64 }
+        }
+    }
+    assert ink_dots(word_cells(2000u64)) == expected
+}
+
+test "scramble text decodes to target and settles after duration" {
+    let mid = scramble_text("claude", 100_000_000u64, 1_000_000u64)
+    assert mid != "claude"
+    assert scramble_text("claude", SCRAMBLE_NS + 1_000_000u64, 1_000_000u64) == "claude"
+    assert scramble_text("claude", 50_000_000u64, 0u64) == "claude"
+}

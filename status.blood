@@ -1,54 +1,5 @@
 namespace yuukii
 
-pub const BUCKETS: u64 = 12u64
-pub const BUCKET_NS: u64 = 500_000_000u64
-
-/// Bytes of shell output in the last 6 seconds, for the activity graph in the bar.
-struct Meter { buckets: Vec<u64>, at_ns: u64 }
-
-fn Meter.new(now: u64) -> Meter {
-    let buckets: Vec<u64> = Vec.new<u64>()
-    for _ in 0u64..BUCKETS { buckets.push(0u64) }
-    Meter { buckets: move buckets, at_ns: now }
-}
-
-fn Meter.add(mut m: Meter, bytes: u64) { m.buckets[BUCKETS - 1u64] += bytes }
-
-/// Moves the graph one step when its period ended. True when the picture changed: a flat graph stays still.
-fn Meter.roll(mut m: Meter, now: u64) -> bool {
-    if now - m.at_ns < BUCKET_NS { return false }
-    m.at_ns = now
-    let any = false
-    for i in 0u64..BUCKETS {
-        if m.buckets[i] > 0u64 { any = true }
-    }
-    for i in 0u64..BUCKETS - 1u64 { m.buckets[i] = m.buckets[i + 1u64] }
-    m.buckets[BUCKETS - 1u64] = 0u64
-    any
-}
-
-fn mark(level: u64) -> str {
-    match level {
-        0u64 => "▁", 1u64 => "▂", 2u64 => "▃", 3u64 => "▄",
-        4u64 => "▅", 5u64 => "▆", 6u64 => "▇", _ => "█",
-    }
-}
-
-/// The graph, one block for each bucket. Any output shows above the floor.
-fn Meter.spark(m: Meter) -> str {
-    let top: u64 = 1024u64
-    for i in 0u64..BUCKETS {
-        if m.buckets[i] > top { top = m.buckets[i] }
-    }
-    let line = ""
-    for i in 0u64..BUCKETS {
-        let n = m.buckets[i]
-        let level = if n == 0u64 { 0u64 } else { 1u64 + n * 6u64 / top }
-        line = "${line}${mark(level)}"
-    }
-    line
-}
-
 /// The ASCII loader, shown while a shell prints.
 fn spinner(step: u64) -> str {
     match step % 4u64 { 0u64 => "|", 1u64 => "/", 2u64 => "-", _ => "\\" }
@@ -76,8 +27,6 @@ fn ago(ns: u64) -> str {
     if s < 60u64 { "${s / 10u64 * 10u64}s" } else { "${s / 60u64}m" }
 }
 
-/// How many of the ten cells of a meter are full.
-fn filled(percent: u64) -> u64 { if percent >= 100u64 { 10u64 } else { (percent + 5u64) / 10u64 } }
 
 fn repeat(mark: str, n: u64) -> str {
     let line = ""

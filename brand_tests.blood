@@ -1,0 +1,25 @@
+namespace yuukii
+
+fn blanks_and_width(row: str) -> (u64, u64) {
+    let blank: u64 = 0u64
+    let n: u64 = 0u64
+    for c in row.chars() {
+        if c == '⠀' { blank += 1u64 }
+        n += 1u64
+    }
+    (blank, n)
+}
+
+test "each row of the mark and of the falling flakes is twelve characters" {
+    for i in 0u64..SNOW_ROWS {
+        let (_, n) = blanks_and_width(snow_row(i))
+        assert n == 12u64
+        for fall in 0u64..3u64 {
+            let (_, m) = blanks_and_width(flake_row(i, fall))
+            assert m == 12u64
+        }
+    }
+    let (top, _) = blanks_and_width(flake_row(0u64, 0u64))
+    let (rain, _) = blanks_and_width(flake_row(2u64, 0u64))
+    assert top == 12u64 && rain < 12u64
+}

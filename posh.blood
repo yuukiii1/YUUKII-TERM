@@ -1,0 +1,86 @@
+namespace yuukii
+
+/// The PowerShell script for Oh My Posh. Each pwsh shell of Yuukii dot-sources it after its own prompt:
+/// it reads the chosen theme (`prompt_theme` in `settings.json`) and offers `yuukii-theme`, the picker with a preview.
+pub const POSH_PS1: str = r#"
+# Yuukii keeps its own prompt function (tab title, folder); it calls the theme from inside it.
+$global:yk_posh = $null
+function global:yk-posh([string]$name) {
+  $global:yk_posh = $null
+  if (-not $name -or -not (Get-Command oh-my-posh -ErrorAction SilentlyContinue)) { return }
+  $mine = (Get-Item function:prompt).ScriptBlock
+  Remove-Item function:prompt
+  try {
+    oh-my-posh init pwsh --config $name | Invoke-Expression
+    $theme = Get-Command prompt -CommandType Function -ErrorAction SilentlyContinue
+    if ($theme) { $global:yk_posh = $theme.ScriptBlock }
+  } finally {
+    Set-Item function:global:prompt $mine
+  }
+}
+
+function global:yuukii-theme {
+  $e = [char]27
+  $file = Join-Path $env:APPDATA 'yuukii\settings.json'
+  if (-not (Get-Command oh-my-posh -ErrorAction SilentlyContinue)) {
+    'Oh My Posh is not installed: winget install JanDeDobbeleer.OhMyPosh'
+    return
+  }
+  $dir = $env:POSH_THEMES_PATH
+  if (-not $dir -or -not (Test-Path $dir)) { $dir = Join-Path (Get-AppxPackage *ohmyposh* 3>$null).InstallLocation 'themes' }
+  $themes = @(Get-ChildItem $dir -Filter '*.omp.*' | Sort-Object Name)
+  $names = @('none') + @($themes | ForEach-Object { $_.Name -replace '\.omp\.\w+$', '' })
+  $at = [Math]::Max(0, $names.IndexOf([string](Get-Content $file -ErrorAction SilentlyContinue)))
+  $seen = @{}
+  $use = $false
+  Write-Host -NoNewline "$e[?1049h$e[?25l"
+  try {
+    while ($true) {
+      if (-not $seen.ContainsKey($at)) {
+        $seen[$at] = if ($at -eq 0) { "$e[36m@ $e[0m$($PWD.Path)>   (the Yuukii prompt)" }
+          else { (oh-my-posh print primary --config $themes[$at - 1].FullName --shell uni --pwd $PWD.Path) -join "`n" }
+      }
+      $rows = [Math]::Max(3, $Host.UI.RawUI.WindowSize.Height - 9)
+      $top = [Math]::Max(0, [Math]::Min($at - [int]($rows / 2), $names.Count - $rows))
+      $list = for ($i = $top; $i -lt [Math]::Min($top + $rows, $names.Count); $i++) {
+        if ($i -eq $at) { "$e[7m > $($names[$i]) $e[0m" } else { "   $($names[$i])" }
+      }
+      $head = "PROMPT THEME  $($at + 1) of $($names.Count)    Up, Down, a letter: look    Enter: use    Esc: leave"
+      Write-Host -NoNewline "$e[H$e[2J$head`n`n$($seen[$at])$e[0m`n`n`n$($list -join "`n")"
+      $key = [Console]::ReadKey($true)
+      if ($key.Key -eq 'Escape') { break }
+      if ($key.Key -eq 'Enter') { $use = $true; break }
+      $last = $names.Count - 1
+      switch ($key.Key) {
+        'UpArrow' { $at = [Math]::Max(0, $at - 1) }
+        'DownArrow' { $at = [Math]::Min($last, $at + 1) }
+        'PageUp' { $at = [Math]::Max(0, $at - $rows) }
+        'PageDown' { $at = [Math]::Min($last, $at + $rows) }
+        'Home' { $at = 0 }
+        'End' { $at = $last }
+        default {
+          if ([char]::IsLetterOrDigit($key.KeyChar)) {
+            for ($step = 1; $step -le $names.Count; $step++) {
+              $i = ($at + $step) % $names.Count
+              if ($names[$i].StartsWith([string]$key.KeyChar, 'OrdinalIgnoreCase')) { $at = $i; break }
+            }
+          }
+        }
+      }
+    }
+  } finally {
+    Write-Host -NoNewline "$e[?25h$e[?1049l"
+  }
+  if (-not $use) { return }
+  $name = if ($at -eq 0) { '' } else { $names[$at] }
+  $text = Get-Content $file -Raw -Encoding utf8 -ErrorAction SilentlyContinue
+  if ($text) {
+    $line = '"prompt_theme": ' + (ConvertTo-Json ([string]$name))
+    [IO.File]::WriteAllText($file, [regex]::Replace($text, '"prompt_theme":\s*"(\\.|[^"\\])*"', { $line }))
+  }
+  yk-posh $name
+  "Prompt theme: $($names[$at]). New shells use it too."
+}
+
+yk-posh ([string]$(try { (Get-Content (Join-Path $env:APPDATA 'yuukii\settings.json') -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json).prompt_theme } catch { '' }))
+"#

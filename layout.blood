@@ -13,17 +13,15 @@ pub const CODE_MIN: f32 = 240.0
 pub const WORK_MIN: f32 = 320.0
 /// A press this near an edge starts a drag.
 pub const GRIP: f32 = 4.0
-/// The folded sidebar: a rail of numbers and icons.
-pub const RAIL_W: f32 = 48.0
+/// The folded sidebar: a rail of icons, as wide as the app name in the bar.
+pub const RAIL_W: f32 = 66.0
 /// The meter line below the active pane.
 pub const FOOT_H: f32 = 20.0
-/// The changed files below the list: a header line and one line for each.
-pub const FILES_HEAD: f32 = 26.0
-pub const FILE_H: f32 = 18.0
-
-fn files_height(count: u64) -> f32 { if count == 0u64 { 0.0 } else { FILES_HEAD + count.to_f32() * FILE_H } }
-
-pub const GAP: f32 = 0.0
+pub const GAP: f32 = 1.0
+/// The line between two cells of the split, and the smallest cell.
+pub const SPLIT_GAP: f32 = 1.0
+pub const MIN_CELL_W: f32 = 160.0
+pub const MIN_CELL_H: f32 = 90.0
 /// The closed code panel: a thin strip that opens it.
 pub const STRIP_W: f32 = 24.0
 /// A changed file younger than this means that the agent is working on it.
@@ -32,7 +30,8 @@ pub const WORKING_NS: u64 = 90_000_000_000u64
 pub const CODE_MIN_WIN: f32 = 900.0
 
 /// Which panes exist and which one is in the work area. Pane ids are never reused.
-struct Layout { ids: Vec<u64>, active: u64, next_id: u64 }
+/// `group` holds the panes of the split, the main one first. It is empty when nothing is split.
+struct Layout { ids: Vec<u64>, active: u64, next_id: u64, group: Vec<u64> }
 
 @derive(Copy)
 struct Rect { x: f32, y: f32, w: f32, h: f32 }
@@ -40,7 +39,8 @@ struct Rect { x: f32, y: f32, w: f32, h: f32 }
 fn Layout.new() -> Layout {
     let ids: Vec<u64> = Vec.new<u64>()
     ids.push(0u64)
-    Layout { ids: move ids, active: 0u64, next_id: 1u64 }
+    let group: Vec<u64> = Vec.new<u64>()
+    Layout { ids: move ids, active: 0u64, next_id: 1u64, group: move group }
 }
 
 fn Layout.count(l: Layout) -> u64 { l.ids.len() }
@@ -58,6 +58,45 @@ fn Layout.add(mut l: Layout) -> u64 {
     id
 }
 
+/// The place of pane `id` in the split.
+fn Layout.place(l: Layout, id: u64) -> Option<u64> {
+    for i in 0u64..l.group.len() {
+        if l.group[i] == id { return .Some(i) }
+    }
+    .None
+}
+
+/// The panes in the work area, the one with the keyboard first.
+fn Layout.shown(l: Layout) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new<u64>()
+    if l.place(l.focused()) is .Some(_) {
+        for i in 0u64..l.group.len() { out.push(l.group[i]) }
+    } else {
+        out.push(l.focused())
+    }
+    out
+}
+
+/// A shown pane of the split takes the main place.
+fn Layout.raise(mut l: Layout) {
+    if l.place(l.focused()) is .Some(i) {
+        let id = l.group[i]
+        l.group[i] = l.group[0u64]
+        l.group[0u64] = id
+    }
+}
+
+/// Adds a pane in the main place. The panes that show now move to the rest of the area.
+fn Layout.split(mut l: Layout) -> u64 {
+    let before = l.shown()
+    let id = l.add()
+    let group: Vec<u64> = Vec.new<u64>()
+    group.push(id)
+    for i in 0u64..before.len() { group.push(before[i]) }
+    l.group = move group
+    id
+}
+
 /// Removes pane `id`. Returns false when it was the last pane: the app must then exit.
 fn Layout.close(mut l: Layout, id: u64) -> bool {
     for i in 0u64..l.ids.len() {
@@ -65,19 +104,58 @@ fn Layout.close(mut l: Layout, id: u64) -> bool {
         if l.ids.len() == 1u64 { return false }
         try { let _ = l.ids.remove(i)? } catch { std.NotFound => {} }
         if l.active > i || l.active == l.ids.len() { l.active -= 1u64 }
+        if l.place(id) is .Some(g) {
+            try { let _ = l.group.remove(g)? } catch { std.NotFound => {} }
+            if l.group.len() < 2u64 { l.group.clear() }
+        }
+        l.raise()
         return true
     }
     true
 }
 
 fn Layout.select(mut l: Layout, i: u64) {
-    if i < l.ids.len() { l.active = i }
+    if i < l.ids.len() {
+        l.active = i
+        l.raise()
+    }
 }
 
 fn Layout.step(mut l: Layout, forward: bool) {
     let n = l.ids.len()
     let by = if forward { 1u64 } else { n - 1u64 }
     l.active = (l.active + by) % n
+    l.raise()
+}
+
+/// Cell `i` of `n` in `r`, as a spiral: the first takes the left half, each next one half of the rest
+/// (top, then left, then top), the last one all of the rest.
+fn split_rect(i: u64, n: u64, r: Rect) -> Rect {
+    let x = r.x
+    let y = r.y
+    let w = r.w
+    let h = r.h
+    let k = 0u64
+    while k < i && k + 1u64 < n {
+        if k % 2u64 == 0u64 {
+            w = (w - SPLIT_GAP) / 2.0
+            x = x + w + SPLIT_GAP
+        } else {
+            h = (h - SPLIT_GAP) / 2.0
+            y = y + h + SPLIT_GAP
+        }
+        k += 1u64
+    }
+    if i + 1u64 < n {
+        if i % 2u64 == 0u64 { w = (w - SPLIT_GAP) / 2.0 } else { h = (h - SPLIT_GAP) / 2.0 }
+    }
+    Rect { x, y, w, h }
+}
+
+/// Whether `n` panes in `r` can become one more and the smallest one stays readable.
+fn can_split(n: u64, r: Rect) -> bool {
+    let last = split_rect(n, n + 1u64, r)
+    last.w >= MIN_CELL_W && last.h >= MIN_CELL_H
 }
 
 fn code_shown(win_w: f32, on: bool) -> bool { on && win_w >= CODE_MIN_WIN }

@@ -1,0 +1,220 @@
+namespace yuukii
+
+// The effects of the terminal area. Times are clock nanoseconds; places are points from the top left of the area.
+// The pictures with a material come from the shaders in native/fx.hlsl.
+
+pub const FX_TRAIL: u64 = 1u64
+pub const FX_CRT: u64 = 2u64
+pub const FX_SPOT: u64 = 4u64
+pub const FX_BLINK: u64 = 16u64
+pub const FX_SWEEP: u64 = 32u64
+pub const FX_DIM: u64 = 64u64
+/// Trail, soft blink, change and bell animations, dim side cells.
+pub const FX_DEFAULT: u64 = 113u64
+
+const TRAIL_NS: u64 = 220_000_000u64
+const GLIDE_NS: u64 = 100_000_000u64
+const FLASH_NS: u64 = 450_000_000u64
+const SHAKE_NS: u64 = 300_000_000u64
+const BLINK_STOP_NS: u64 = 15_000_000_000u64
+
+pub struct Fx {
+    now: u64,
+    from_x: f32, from_y: f32, to_x: f32, to_y: f32, moved_ns: u64,
+    /// Where the gliding cursor started, and when.
+    glide_x: f32, glide_y: f32, glide_ns: u64,
+    mouse_x: f32, mouse_y: f32,
+    flash_ns: u64,
+    typed_ns: u64,
+    /// A menu or question opened; a success to confirm.
+    menu_ns: u64,
+    ok_ns: u64,
+}
+
+pub fn Fx.new() -> Fx {
+    Fx { now: 0u64, from_x: 0.0, from_y: 0.0, to_x: 0.0, to_y: 0.0, moved_ns: 0u64, glide_x: 0.0, glide_y: 0.0, glide_ns: 0u64, mouse_x: 0.0, mouse_y: 0.0, flash_ns: 0u64, typed_ns: 0u64, menu_ns: 0u64, ok_ns: 0u64 }
+}
+
+/// The age of an event as 0 to 1, or `.None` when it is over or never was.
+pub fn phase(now: u64, at: u64, length: u64) -> Option<f32> {
+    if at == 0u64 || now < at || now - at >= length { return .None }
+    .Some(((now - at) / 1_000_000u64).to_f32() / (length / 1_000_000u64).to_f32())
+}
+
+/// How far the entrance of item `n` of a menu is, 0 to 1: 150 ms with ease-out, each item 30 ms after the one before.
+pub const FADE_NS: u64 = 200_000_000u64;
+
+/// How much of a thing shows, 0 to 1: it comes in, stays, and goes out before `end`.
+pub fn fade(now: u64, start: u64, end: u64) -> f32 {
+    if now < start || now >= end { return 0.0 }
+    let in_ns = now - start
+    let out_ns = end - now
+    let near = if in_ns < out_ns { in_ns } else { out_ns }
+    if near >= FADE_NS { 1.0 } else { (near / 1_000_000u64).to_f32() / (FADE_NS / 1_000_000u64).to_f32() }
+}
+
+/// What is left of a thing that was closed at `from`: 1 falls to 0. Nothing at `from` 0.
+pub fn left_of(now: u64, from: u64) -> f32 {
+    if from == 0u64 || now < from || now >= from + FADE_NS { return 0.0 }
+    1.0 - ((now - from) / 1_000_000u64).to_f32() / (FADE_NS / 1_000_000u64).to_f32()
+}
+
+pub fn entered(fx: Fx, n: u64) -> f32 {
+    let start = fx.menu_ns + n * 30_000_000u64
+    if fx.menu_ns == 0u64 || fx.now >= start + 150_000_000u64 { return 1.0 }
+    if fx.now <= start { return 0.0 }
+    let left = 1.0 - ((fx.now - start) / 1_000_000u64).to_f32() / 150.0
+    1.0 - left * left * left
+}
+
+/// The cursor is at `x`, `y`: a jump of more than one letter leaves a trail.
+pub fn move_cursor(mut fx: Fx, x: f32, y: f32, now: u64) {
+    let dx = if x > fx.to_x { x - fx.to_x } else { fx.to_x - x }
+    let dy = if y > fx.to_y { y - fx.to_y } else { fx.to_y - y }
+    if dx < 0.5 && dy < 0.5 { return }
+    // The first place has no way to it.
+    if fx.to_x == 0.0 && fx.to_y == 0.0 {
+        fx.to_x = x
+        fx.to_y = y
+        return
+    }
+    let (x0, y0) = cursor_at(fx)
+    fx.glide_x = x0
+    fx.glide_y = y0
+    fx.glide_ns = now
+    if dx + dy > 14.0 {
+        fx.from_x = fx.to_x
+        fx.from_y = fx.to_y
+        fx.moved_ns = now
+    }
+    fx.to_x = x
+    fx.to_y = y
+}
+
+/// The place of the cursor now: it glides to its new cell with ease-out.
+pub fn cursor_at(fx: Fx) -> (f32, f32) {
+    match phase(fx.now, fx.glide_ns, GLIDE_NS) {
+        .Some(p) => {
+            let e = 1.0 - (1.0 - p) * (1.0 - p) * (1.0 - p)
+            (fx.glide_x + (fx.to_x - fx.glide_x) * e, fx.glide_y + (fx.to_y - fx.glide_y) * e)
+        }
+        .None => (fx.to_x, fx.to_y),
+    }
+}
+
+/// Whether the cursor moves at this moment, so the picture needs 60 frames in a second.
+pub fn gliding(fx: Fx) -> bool {
+    phase(fx.now, fx.glide_ns, GLIDE_NS) is .Some(_) || phase(fx.now, fx.moved_ns, TRAIL_NS) is .Some(_)
+}
+
+/// How much the cursor is hidden at this moment, 0 to 1: a soft blink that stops after 15 s without a key.
+pub fn blink_fade(now: u64, typed_ns: u64) -> f32 {
+    if now < typed_ns + 500_000_000u64 || now - typed_ns > BLINK_STOP_NS { return 0.0 }
+    let at = ((now - typed_ns) / 1_000_000u64 % 1100u64).to_f32() / 1100.0
+    let tri = if at < 0.5 { at * 2.0 } else { 2.0 - at * 2.0 }
+    tri * tri * (3.0 - 2.0 * tri)
+}
+
+/// The side step of the terminal area after a bell.
+pub fn shake(fx: Fx) -> f32 {
+    match phase(fx.now, fx.flash_ns, SHAKE_NS) {
+        .Some(p) => {
+            let step = (p * 12.0).to_i32()
+            let way: f32 = if step % 2 == 0 { 1.0 } else { -1.0 }
+            (1.0 + way) * 4.0 * (1.0 - p)
+        }
+        .None => 0.0,
+    }
+}
+
+/// Whether the picture changes without input, so the loop must draw again.
+pub fn animating(fx: Fx, effects: u64) -> bool {
+    (fx.menu_ns > 0u64 && fx.now - fx.menu_ns < 600_000_000u64)
+        || phase(fx.now, fx.ok_ns, FLASH_NS) is .Some(_)
+        || phase(fx.now, fx.moved_ns, TRAIL_NS) is .Some(_)
+        || phase(fx.now, fx.glide_ns, GLIDE_NS) is .Some(_)
+        || phase(fx.now, fx.flash_ns, FLASH_NS) is .Some(_)
+        || ((effects & FX_BLINK) != 0u64 && fx.now - fx.typed_ns < BLINK_STOP_NS + 100_000_000u64)
+}
+
+fn params(a: f32, b: f32, c: f32, d: f32) -> ui.Color { ui.Color { r: a, g: b, b: c, a: d } }
+
+/// Paints rect `at` with material `m` of the shaders. `p` is the four numbers of the material.
+fn shade<Msg>(mut v: ui.View<Msg>, at: ui.Rect, m: u32, color: u32, p: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at, fill: ink(color), material: m, border_w: 1.0, border_color: p })
+}
+
+/// The number of copies for a trail that is `cells` long: none is apart from the next, 4 to 48.
+fn copies(cells: f32) -> u64 {
+    let n = 4u64
+    while n < 48u64 && n.to_f32() < cells { n += 1u64 }
+    n
+}
+
+/// The layer above the terminal cells. `cursor` is the cell under the cursor of the active pane.
+fn fx_layer<Msg>(fx: Fx, effects: u64, mut v: ui.View<Msg>, w: f32, h: f32, cursor: ui.Rect, shape: u64, focused: bool, accent: u32, alarm: u32) {
+    let all = ui.Rect.new(0.0, 0.0, w, h)
+    // The time of the moving shaders: 0 to 1 in 16 s.
+    let t = (fx.now / 1_000_000u64 % 16000u64).to_f32() / 16000.0
+    let wide = if w > 1.0 { w } else { 1.0 }
+    let high = if h > 1.0 { h } else { 1.0 }
+    v.col("fx", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+        if cursor.w > 0.0 {
+            let (x, y) = cursor_at(fx)
+            // 0 block (see-through, so the letter under it stays), 1 bar, 2 underline.
+            let at = if shape == 1u64 { ui.Rect.new(x, y, 2.0, cursor.h) } else if shape == 2u64 { ui.Rect.new(x, y + cursor.h - 2.0, cursor.w, 2.0) } else { ui.Rect.new(x, y, cursor.w, cursor.h) }
+            let hide = if (effects & FX_BLINK) != 0u64 { blink_fade(fx.now, fx.typed_ns) } else { 0.0 }
+            let full: f32 = if shape == 0u64 { 0.6 } else { 1.0 }
+            if focused {
+                let _ = v.paint_rect(ui.PaintRect { at, fill: ui.Color.from_rgb(accent, full * (1.0 - hide)) })
+            } else {
+                let _ = v.paint_rect(ui.PaintRect { at, fill: ui.Color.clear(), border_w: 1.0, border_color: ui.Color.from_rgb(accent, 0.5) })
+            }
+        }
+        // Copies of the cursor between where it was and where it is, so the trail has its shape.
+        if (effects & FX_TRAIL) != 0u64 && cursor.w > 0.0 {
+            if phase(fx.now, fx.moved_ns, TRAIL_NS) is .Some(p) {
+                let (dx, dy) = (fx.to_x - fx.from_x, fx.to_y - fx.from_y)
+                // The tail closes in on the head with ease-out.
+                let tail = 1.0 - (1.0 - p) * (1.0 - p)
+                let wide = (if dx < 0.0 { -dx } else { dx }) * (1.0 - tail)
+                let high = (if dy < 0.0 { -dy } else { dy }) * (1.0 - tail)
+                let n = copies(wide / cursor.w * 2.0 + high / cursor.h * 4.0)
+                for i in 0u64..n {
+                    let part = i.to_f32() / n.to_f32()
+                    let k = tail + (1.0 - tail) * part
+                    let (x, y) = (fx.from_x + dx * k, fx.from_y + dy * k)
+                    let at = if shape == 1u64 { ui.Rect.new(x, y, 2.0, cursor.h) } else if shape == 2u64 { ui.Rect.new(x, y + cursor.h - 2.0, cursor.w, 2.0) } else { ui.Rect.new(x, y, cursor.w, cursor.h) }
+                    let _ = v.paint_rect(ui.PaintRect { at, fill: ui.Color.from_rgb(accent, (0.05 + 0.3 * part) * (1.0 - p)) })
+                }
+            }
+        }
+        if (effects & FX_SPOT) != 0u64 { shade(mut v, all, 5u32, accent, params(t, fx.mouse_x / wide, fx.mouse_y / high, 1.0)) }
+        if (effects & FX_CRT) != 0u64 { shade(mut v, all, 3u32, accent, params(t, 0.0, 0.0, 1.0)) }
+        if (effects & FX_SWEEP) != 0u64 {
+            if phase(fx.now, fx.flash_ns, FLASH_NS) is .Some(p) { shade(mut v, all, 7u32, alarm, params(t, 0.0, 0.0, p)) }
+            if phase(fx.now, fx.ok_ns, FLASH_NS) is .Some(p) { shade(mut v, all, 7u32, LIGHT_GREEN, params(t, 0.0, 0.0, 0.4 + p * 0.6)) }
+        }
+    }
+}
+
+/// One frame of a smooth scroll. `want` is the rows still to travel (above 0 is into history), `frac` the part of a
+/// row that the text is now drawn lower. Returns the whole rows to scroll now, then the new `want` and `frac`.
+fn roll_step(want: f32, frac: f32, dt_ms: f32) -> (i64, f32, f32) {
+    let size = if want < 0.0 { 0.0 - want } else { want }
+    // The last bit ends on the nearest whole row.
+    if size < 0.05 { return (if frac + want >= 0.5 { 1i64 } else { 0i64 }, 0.0, 0.0) }
+    let part = dt_ms / 60.0
+    let d = want * (if part > 1.0 { 1.0 } else { part })
+    let rows = 0i64
+    let at = frac + d
+    while at >= 1.0 {
+        rows += 1i64
+        at -= 1.0
+    }
+    while at < 0.0 {
+        rows -= 1i64
+        at += 1.0
+    }
+    (rows, want - d, at)
+}

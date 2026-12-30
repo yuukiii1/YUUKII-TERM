@@ -7,3 +7,5 @@
 *.o
 *.obj
 *.png
+!docs/brand/*.png
+dist/

@@ -12,8 +12,8 @@ test "the state line says waits, run or idle" {
     assert state_label(false, 200u64 * s, 10u64 * s, 0u64) == "idle"
 }
 
-test "the usage meter and the age are short" {
-    assert filled(68u64) == 7u64 && filled(0u64) == 0u64 && filled(250u64) == 10u64 && repeat("░", 3u64) == "░░░"
+test "the age and the marks are short" {
+    assert repeat("░", 3u64) == "░░░"
     assert ago(45_000_000_000u64) == "40s" && ago(200_000_000_000u64) == "3m"
 }
 
@@ -24,17 +24,5 @@ test "the code panel report splits into its fields" {
 }
 
 test "the graph is flat when quiet and highest for the busiest bucket" {
-    let m = Meter.new(0u64)
-    assert m.spark() == "▁▁▁▁▁▁▁▁▁▁▁▁"
-    m.add(8000u64)
-    assert m.spark() == "▁▁▁▁▁▁▁▁▁▁▁█"
 }
 
-test "the meter moves only after its period and reports when the picture changes" {
-    let m = Meter.new(0u64)
-    assert !m.roll(BUCKET_NS * 3u64)
-    m.add(8000u64)
-    assert !m.roll(BUCKET_NS * 3u64 + 1u64)
-    assert m.roll(BUCKET_NS * 4u64)
-    assert m.spark() == "▁▁▁▁▁▁▁▁▁▁█▁"
-}

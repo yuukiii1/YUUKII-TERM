@@ -30,6 +30,33 @@ test "steps wrap and a bad number changes nothing" {
     assert l.focused() == a
 }
 
+test "a split puts the new pane first and a click brings a side pane back" {
+    let l = Layout.new()
+    let a = l.split()
+    let b = l.split()
+    assert l.shown().len() == 3u64 && l.shown()[0u64] == b && l.focused() == b
+    l.select(0u64)
+    assert l.shown()[0u64] == 0u64 && l.place(b) == .Some(2u64)
+    let c = l.add()
+    assert l.shown().len() == 1u64 && l.focused() == c
+    l.select(1u64)
+    assert l.shown().len() == 3u64 && l.shown()[0u64] == a
+    assert l.close(a)
+    assert l.close(b)
+    assert l.group.len() == 0u64
+}
+
+test "split cells halve the rest and stop when they get too small" {
+    let r = Rect { x: 10.0, y: 20.0, w: 801.0, h: 601.0 }
+    let main = split_rect(0u64, 3u64, r)
+    let top = split_rect(1u64, 3u64, r)
+    let low = split_rect(2u64, 3u64, r)
+    assert main.x == 10.0 && main.w == 400.0 && main.h == 601.0
+    assert top.x == 411.0 && top.w == 400.0 && top.h == 300.0
+    assert low.y == 321.0 && low.h == 300.0
+    assert can_split(1u64, r) && !can_split(8u64, r)
+}
+
 test "the work area sits between the list and the code panel" {
     let with = work_rect(1233.0, 628.0, LIST_W, true, 0.0)
     assert with.x == LIST_W + GAP && with.y == NAV_H && with.h == 600.0

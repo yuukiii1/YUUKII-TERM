@@ -1,0 +1,76 @@
+namespace yuukii
+
+test "an effect ages from 0 to 1 and then ends" {
+    assert phase(100u64, 0u64, 50u64) is .None
+    assert phase(1_100_000_000u64, 1_000_000_000u64, 200_000_000u64) == .Some(0.5)
+    assert phase(1_200_000_000u64, 1_000_000_000u64, 200_000_000u64) is .None
+}
+
+test "only a jump of the cursor leaves a trail" {
+    let fx = Fx.new()
+    move_cursor(mut fx, 8.0, 0.0, 10u64)
+    assert fx.moved_ns == 0u64
+    move_cursor(mut fx, 100.0, 36.0, 20u64)
+    assert fx.moved_ns == 20u64 && fx.from_x == 8.0 && fx.to_x == 100.0
+}
+
+test "a long trail has more copies, up to a limit" {
+    assert copies(1.0) == 4u64 && copies(20.5) == 21u64 && copies(900.0) == 48u64
+}
+
+test "the soft blink waits after a key and stops after 15 s" {
+    assert blink_fade(100_000_000u64, 0u64) == 0.0
+    assert blink_fade(1_100_000_000u64, 0u64) == 0.0
+    assert blink_fade(550_000_000u64, 0u64) > 0.9
+    assert blink_fade(20_000_000_000u64, 0u64) == 0.0
+}
+
+test "menu items enter one after the other" {
+    let fx = Fx.new()
+    fx.menu_ns = 1_000_000_000u64
+    fx.now = 1_040_000_000u64
+    assert entered(fx, 0u64) > entered(fx, 1u64) && entered(fx, 2u64) == 0.0
+    fx.now = 2_000_000_000u64
+    assert entered(fx, 8u64) == 1.0
+}
+
+test "the cursor glides to its new cell and stops there" {
+    let fx = Fx.new()
+    fx.now = 1_000_000_000u64
+    move_cursor(mut fx, 10.0, 10.0, fx.now)
+    move_cursor(mut fx, 18.0, 10.0, fx.now)
+    fx.now = 1_040_000_000u64
+    let (x, _) = cursor_at(fx)
+    assert x > 10.0 && x < 18.0 && gliding(fx)
+    fx.now = 1_300_000_000u64
+    let (end, _) = cursor_at(fx)
+    assert end == 18.0 && !gliding(fx)
+}
+
+test "a smooth scroll ends on the same row as a jump" {
+    for start in [3.0f32, -3.0f32] {
+        let want = start
+        let frac: f32 = 0.0
+        let total = 0i64
+        let frames = 0u64
+        while (want != 0.0 || frac != 0.0) && frames < 500u64 {
+            let (rows, w, f) = roll_step(want, frac, 8.0)
+            total += rows
+            want = w
+            frac = f
+            frames += 1u64
+        }
+        assert total == if start > 0.0 { 3i64 } else { -3i64 }
+        assert frames < 500u64
+    }
+}
+
+test "a notice fades in and out, and a closed page fades away" {
+    let s = 1_000_000_000u64
+    assert fade(s, s, 4u64 * s) == 0.0
+    assert fade(2u64 * s, s, 4u64 * s) == 1.0
+    assert fade(4u64 * s - 100_000_000u64, s, 4u64 * s) == 0.5
+    assert fade(4u64 * s, s, 4u64 * s) == 0.0
+    assert left_of(s + 100_000_000u64, s) == 0.5
+    assert left_of(s, 0u64) == 0.0
+}

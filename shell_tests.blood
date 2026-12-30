@@ -19,3 +19,21 @@ test "a folder is named by its last part" {
     assert folder_of("D:\\Code\\yuukii") == "yuukii"
     assert folder_of("/home/me/app") == "app"
 }
+
+test "a failed command is marked at the start of the title" {
+    let (bad, text) = failed_title("!git push")
+    assert bad && text == "git push"
+    let (fine, same) = failed_title("git push")
+    assert !fine && same == "git push"
+}
+
+test "the chat topic comes without the mark and the tool name, and names are not cut" {
+    assert topic_of("✳ Fix the scroll", "yuukii") == "Fix the scroll"
+    assert topic_of("✳ Claude Code", "yuukii") == ""
+    assert topic_of("yuukii", "yuukii") == ""
+    assert bare_title("Fix it") == "Fix it"
+    assert words_in("Claude Code", 20u64) == "Claude Code"
+    assert words_in("Claude Code", 8u64) == "Claude"
+    assert words_in("Claude Code", 6u64) == "Claude"
+    assert words_in("Claude", 3u64) == ""
+}

@@ -1,0 +1,30 @@
+namespace yuukii
+
+// native/win.c: what Blood does not give. Each call does nothing for a window that is not on the screen.
+extern service Native {
+    fn yk_attach(host: u64, left_pt: f32, bar_pt: f32) -> u32 = "yk_attach"
+    fn yk_window(host: u64, cmd: u32) -> u32 = "yk_window"
+    fn yk_drop(mut out: [u8]) -> u64 = "yk_drop"
+    fn yk_clip(mut out: [u8]) -> u64 = "yk_clip"
+    fn yk_shaders(host: u64) -> u32 = "yk_shaders"
+    fn yk_image(path: [u8]) -> u64 = "yk_image"
+    fn yk_frame_at(ms: u64) -> u32 = "yk_frame_at"
+    fn yk_frame(i: u32, mut out: [u8]) -> u32 = "yk_frame"
+    fn yk_pick(host: u64, mut out: [u8]) -> u64 = "yk_pick"
+}
+
+/// The picture file that the user picks in the Windows dialog. Empty when the dialog is closed.
+fn picked_image(host: u64) -> str needs { Native } {
+    let buf = std.buf.filled<u8>(4096u64, 0u8)
+    let n = Native.yk_pick(host, mut std.buf.slice_mut<u8>(mut buf, 0u64, 4096u64))
+    if n == 0u64 { return "" }
+    try { std.buf.slice<u8>(buf, 0u64, n).to_str()?.clone() } catch { std.Malformed { .. } => "" }
+}
+
+/// The paths of dropped files, or with `clip` of a picture or files on the clipboard. Empty when there are none.
+fn taken_paths(clip: bool) -> str needs { Native } {
+    let buf = std.buf.filled<u8>(8192u64, 0u8)
+    let n = if clip { Native.yk_clip(mut std.buf.slice_mut<u8>(mut buf, 0u64, 8192u64)) } else { Native.yk_drop(mut std.buf.slice_mut<u8>(mut buf, 0u64, 8192u64)) }
+    if n == 0u64 { return "" }
+    try { std.buf.slice<u8>(buf, 0u64, n).to_str()? } catch { std.Malformed { .. } => "" }
+}

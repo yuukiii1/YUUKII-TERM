@@ -37,6 +37,55 @@ fn first(text: str, max: u64) -> str {
     short
 }
 
+/// A title without the mark that an AI tool puts before it.
+fn bare_title(title: str) -> str {
+    try {
+        let pair = std.text.split_once(title, " ")?
+        if pair.before.len() > 0u64 && pair.before.len() <= 3u64 && std.text.contains("✳✻✶✢✽·*⠂⠐", pair.before) { return pair.after.clone() }
+    } catch { std.NotFound => {} }
+    title.clone()
+}
+
+/// The topic of the chat, from the title of an AI tool. Empty while the tool shows only its own name or the folder.
+fn topic_of(title: str, folder: str) -> str {
+    let text = bare_title(title)
+    if text == "Claude Code" || text == "claude" || text == "codex" || text == "agy" || text == folder { return "" }
+    text
+}
+
+/// The first whole words of `text` that fit in `max` letters, so that a short place shows no cut word.
+fn words_in(text: str, max: u64) -> str {
+    let out = ""
+    let word = ""
+    let used: u64 = 0u64
+    for c in text.chars() {
+        let one = ""
+        std.text.push_char(mut one, c)
+        used += 1u64
+        if one == " " {
+            if used - 1u64 > max { return out }
+            if out.len() > 0u64 { std.text.push(mut out, " ") }
+            std.text.push(mut out, word)
+            word = ""
+        } else {
+            std.text.push(mut word, one)
+        }
+    }
+    if used <= max { text.clone() } else { out }
+}
+
+/// The prompt of Yuukii puts `!` before the title when the last command failed.
+fn failed_title(title: str) -> (bool, str) {
+    let failed = std.text.starts_with(title, "!")
+    let rest = ""
+    let first_one = true
+    for ch in title.chars() {
+        if !(failed && first_one) { std.text.push_char(mut rest, ch) }
+        first_one = false
+    }
+    (failed, rest)
+}
+
 /// The last part of a folder path, for the list and the bar.
 fn folder_of(path: str) -> str {
     let windows = try { std.text.rsplit_once(path, "\\")?.after } catch { std.NotFound => path }
@@ -45,15 +94,22 @@ fn folder_of(path: str) -> str {
 }
 
 /// Starts profile `i` in `dir`. `pwsh` falls back to Windows PowerShell.
-fn spawn_profile(i: u64, dir: str, size: vt.GridSize) -> Option<ui.terminal.LocalSession> needs { pty.PtySys, std.os.Libc } {
+fn spawn_profile(i: u64, fetch: u64, dir: str, size: vt.GridSize) -> Option<ui.terminal.LocalSession> needs { pty.PtySys, std.os.Libc } {
+    // `fetch`: 0 no fast fetch, 1 the logo turns, 2 the logo stays still, 3 the prompt theme picker. The scripts
+    // run after the prompt is set, which clears the screen. As script blocks, so that the execution policy
+    // does not refuse the files.
+    let run = "& ([scriptblock]::Create((Get-Content -Raw -Encoding utf8 (Join-Path $$env:APPDATA 'yuukii\\fetch.ps1'))))${if fetch == 2u64 { " -Still" } else { "" }}"
+    let posh = ". ([scriptblock]::Create((Get-Content -Raw -Encoding utf8 (Join-Path $$env:APPDATA 'yuukii\\posh.ps1'))))"
+    let fetching = fetch == 1u64 || fetch == 2u64
+    let start = if fetch == 3u64 { "${PROMPT}; ${posh}; yuukii-theme" } else if fetching { "${PROMPT}; ${posh}; ${run}" } else { "${PROMPT}; ${posh}" }
     try {
         match i % PROFILE_COUNT {
             0u64 => try {
-                .Some(ui.terminal.LocalSession.spawn("pwsh.exe", ["-NoLogo", "-NoExit", "-Command", PROMPT], dir, size)?)
+                .Some(ui.terminal.LocalSession.spawn("pwsh.exe", ["-NoLogo", "-NoExit", "-Command", start.clone()], dir, size)?)
             } catch {
-                std.sys.IoError { .. } => .Some(ui.terminal.LocalSession.spawn("powershell.exe", ["-NoLogo", "-NoExit", "-Command", PROMPT], dir, size)?),
+                std.sys.IoError { .. } => .Some(ui.terminal.LocalSession.spawn("powershell.exe", ["-NoLogo", "-NoExit", "-Command", start], dir, size)?),
             },
-            1u64 => .Some(ui.terminal.LocalSession.spawn("cmd.exe", [], dir, size)?),
+            1u64 => if fetching { .Some(ui.terminal.LocalSession.spawn("cmd.exe", ["/k", "powershell", "-NoProfile", "-Command", run.clone()], dir, size)?) } else { .Some(ui.terminal.LocalSession.spawn("cmd.exe", [], dir, size)?) },
             // shortcut: fixed Git for Windows path. Read the registry when someone installs it elsewhere.
             2u64 => .Some(ui.terminal.LocalSession.spawn("C:\\Program Files\\Git\\bin\\bash.exe", ["--login", "-i"], dir, size)?),
             _ => .Some(ui.terminal.LocalSession.spawn("wsl.exe", [], dir, size)?),

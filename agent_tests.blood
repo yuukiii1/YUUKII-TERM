@@ -16,12 +16,30 @@ test "the busy digits follow the shell order" {
 }
 
 test "settings survive a round trip and bad values keep the old ones" {
-    let base = Settings { theme: 40u64, font: 13u64, shell: 0u64, motion: true, sidebar: true, notify: true, list: 252u64, panel: 0u64 }
-    let s = read_settings("theme=3\r\nfont=15\r\nshell=2\r\nanimations=off\r\nsidebar=off\r\nnotify=off\r\nsidebar_width=300\r\npanel_width=500\r\n", base)
-    assert s.theme == 3u64 && s.font == 15u64 && s.shell == 2u64 && !s.motion && !s.sidebar && !s.notify
-    assert write_settings(s) == "theme=3\nfont=15\nshell=2\nanimations=off\nsidebar=off\nnotify=off\nsidebar_width=300\npanel_width=500\n"
-    let bad = read_settings("theme=999\nfont=0\nshell=x\nnonsense\n", Settings { theme: 40u64, font: 13u64, shell: 0u64, motion: true, sidebar: true, notify: true, list: 252u64, panel: 0u64 })
-    assert bad.theme == 40u64 && bad.font == 13u64 && bad.shell == 0u64
+    let base = Settings { theme: 40u64, font: 13u64, shell: 0u64, motion: true, sidebar: true, notify: true, list: 252u64, panel: 0u64, effects: 121u64, image: "", auto_panel: false, fetch: false, cursor: 0u64, font_family: 0u64, ui_flags: UI_DEFAULT, tabs_top: false, notify_secs: 10u64, prompt: "", smooth: true }
+    let s = read_settings("theme=3\r\nfont=15\r\nshell=2\r\nanimations=off\r\nsidebar=off\r\nnotify=off\r\nsidebar_width=300\r\npanel_width=500\r\nfont_family=1\r\nui_flags=21\r\ntabs_top=on\r\n", base)
+    assert s.theme == 3u64 && s.font == 15u64 && s.shell == 2u64 && !s.motion && !s.sidebar && !s.notify && s.font_family == 1u64 && s.ui_flags == 21u64
+    // What is written is JSON, and it reads back the same, a Windows path too.
+    s.image = "C:\\a b\\\"c=d.gif"
+    s.fetch = true
+    let again = read_settings(write_settings(s), base)
+    assert std.text.starts_with(write_settings(s), "{") && again.image == s.image && again.fetch && !again.motion && again.ui_flags == 21u64 && again.tabs_top
+    // Every choice has a name that a person can edit.
+    let edit = read_settings("\"theme\": \"yuukii\",\n\"shell\": \"cmd\",\n\"cursor\": \"underline\",\n\"font_family\": \"Fira Code\",\n\"show_clock\": false,\n\"spotlight\": true,\n\"notification_seconds\": 25,\n\"prompt_theme\": \"atomic\"\n", base)
+    assert edit.shell == 1u64 && edit.cursor == 2u64 && edit.font_family == 2u64 && (edit.ui_flags & UI_CLOCK) == 0u64 && (edit.effects & FX_SPOT) != 0u64 && edit.notify_secs == 25u64 && edit.prompt == "atomic"
+    let back = read_settings(write_settings(edit), base)
+    assert back.theme == edit.theme && back.effects == edit.effects && back.ui_flags == edit.ui_flags && back.prompt == "atomic" && back.shell == 1u64
+    assert read_settings("background_image=C:\\a=b.png\n", base).image == "C:\\a=b.png"
+    let bad = read_settings("theme=999\nfont=0\nshell=x\nfont_family=99\nui_flags=99\nnonsense\n", Settings { theme: 40u64, font: 13u64, shell: 0u64, motion: true, sidebar: true, notify: true, list: 252u64, panel: 0u64, effects: 121u64, image: "", auto_panel: false, fetch: false, cursor: 0u64, font_family: 0u64, ui_flags: UI_DEFAULT, tabs_top: false, notify_secs: 10u64, prompt: "", smooth: true })
+    assert bad.theme == 40u64 && bad.font == 13u64 && bad.shell == 0u64 && bad.font_family == 0u64 && bad.ui_flags == UI_DEFAULT
+}
+
+test "google mono fonts list and install script are valid" {
+    assert font_label(0u64) == "default"
+    assert font_label(1u64) == "JetBrains Mono"
+    assert font_slug(2u64) == "Fira+Code"
+    assert font_install_script(0u64) == ""
+    assert std.text.starts_with(font_install_script(1u64), "$$yuukii = 'yuukii-font'")
 }
 
 test "open shells survive a round trip and a damaged line is left out" {
@@ -33,7 +51,42 @@ test "open shells survive a round trip and a damaged line is left out" {
 test "the meter line follows the shell, and a switch walks the tools with numbers" {
     let text = "28,61,11,38,,"
     assert limit_of(text, 1u64, 1u64) == .Some(61u64) && limit_of(text, 3u64, 0u64) is .None
-    assert shown_tool(text, 0u64, 2u64) == 2u64 && shown_tool(text, 0u64, 3u64) == 1u64 && shown_tool(",,,,,", 0u64, 1u64) == 0u64
+    assert shown_tool(text, 0u64, 2u64) == 2u64 && shown_tool(text, 0u64, 3u64) == 3u64 && shown_tool(",,,,,", 0u64, 1u64) == 1u64 && shown_tool(text, 0u64, 0u64) == 1u64
     assert next_pick(text, 0u64, 0u64) == 2u64 && next_pick(text, 2u64, 0u64) == 0u64
     assert tool_at("0213", 1u64) == 2u64 && tool_at("0213", 9u64) == 0u64
+}
+
+test "each agent has its own mark, and a plain shell keeps the shell mark" {
+    assert tool_icon(1u64, "x") == "✻" && tool_icon(2u64, "x") == "⬡" && tool_icon(3u64, "x") == "✧" && tool_icon(0u64, "x") == "x"
+    assert tool_tag(1u64, 0u64) == "CLDE" && tool_tag(2u64, 0u64) == "CDEX" && tool_tag(3u64, 0u64) == "AGY"
+    assert tool_tag(0u64, 0u64) == "PWSH" && tool_tag(0u64, 1u64) == "CMD" && tool_tag(0u64, 2u64) == "BASH" && tool_tag(0u64, 3u64) == "WSL"
+}
+
+test "a long file name is cut before its extension" {
+    assert short_name("main.blood", 18u64) == "main.blood"
+    assert short_name("a_very_long_layout_name.blood", 18u64) == "a_very_long….blood"
+}
+
+test "reset times and tokens sit in their places" {
+    assert reset_of("1h29m,3d11h,,,,", 1u64, 1u64) == "3d11h" && reset_of("1h29m", 0u64, 0u64) == ""
+    assert nth("a~b", '~', 1u64) == "b" && nth("a", '~', 3u64) == ""
+}
+
+test "tagged files and file paths resolve cleanly" {
+    assert tag_at("check @main.blood please", 8u64) == .Some("main.blood")
+    assert tag_at("see docs/FEATURES.md:12:4.", 10u64) == .Some("docs/FEATURES.md")
+    assert tag_at("open (src/lib.rs(42))", 9u64) == .Some("src/lib.rs")
+    assert tag_at("plain word", 2u64) is .None
+    assert tag_at("https://github.com", 4u64) is .None
+    assert resolve_file("docs/FEATURES.md", "D:\\Code\\yuukii\\") == "D:\\Code\\yuukii\\docs\\FEATURES.md"
+    assert resolve_file("C:/tmp/a.txt", "D:\\Code\\yuukii") == "C:\\tmp\\a.txt"
+}
+
+test "the status line of Claude Code has a full path that Bash and PowerShell both take" {
+    let text = claude_limits_settings("C:\\a b\\yuukii")
+    assert std.text.ends_with(text, "-File \\\"C:/a b/yuukii/claude-status.ps1\\\"\"}}")
+}
+
+test "a solid bar takes black text on a light color and white on a dark one" {
+    assert on_color(0xFFB000u32) == 0x000000u32 && on_color(0x402000u32) == 0xFFFFFFu32
 }

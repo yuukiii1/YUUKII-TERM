@@ -3,7 +3,13 @@ Package {
     version: "0.1.0"
     src: "."
     entry: "yuukii.main"
-    ffi: Ffi {}
+    ffi: Ffi {
+        symbols: ["yk_attach", "yk_window", "yk_drop", "yk_clip", "yk_shaders", "yk_image", "yk_frame_at", "yk_frame", "yk_pick"]
+        windows: Link {
+            c_sources: ["native/win.c"]
+            libs: ["comctl32", "shell32", "gdiplus", "comdlg32"]
+        }
+    }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.terminal", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler], allow_ffi: true }

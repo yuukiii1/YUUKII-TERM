@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>yuukii brand identity</title>
+<style>
+  :root { --ink:#101114; --panel:#181A1F; --snow:#E8E9ED; --flake:#7AA2F7; --frost:#9A9FAA; --line:#2A2D35; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--ink); color: var(--snow); font: 16px/1.6 "Cascadia Code", "Cascadia Mono", ui-monospace, Consolas, monospace; }
+  main { max-width: 1040px; margin: 0 auto; padding: 0 24px 96px; }
+  header { min-height: 88vh; display: flex; flex-direction: column; justify-content: center; gap: 48px; }
+  img { display: block; max-width: 100%; height: auto; }
+  h1 { font-size: 20px; font-weight: 400; color: var(--frost); }
+  h2 { font-size: 32px; font-weight: 600; margin-bottom: 16px; }
+  h3 { font-size: 16px; font-weight: 600; margin: 24px 0 4px; }
+  p { max-width: 62ch; }
+  .quiet { color: var(--frost); }
+  section { padding: 72px 0; border-top: 1px solid var(--line); }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 32px; align-items: start; }
+  figure { border: 1px solid var(--line); }
+  figcaption { padding: 8px 16px; background: var(--panel); color: var(--frost); }
+  .swatches { display: flex; flex-wrap: wrap; margin-top: 24px; }
+  .swatch { flex: 1 1 150px; min-height: 180px; padding: 16px; display: flex; flex-direction: column; justify-content: flex-end; }
+  .light { background: #F4F5F7; color: var(--ink); padding: 32px; margin-top: 24px; }
+  .light b { color: #2F5FD0; }
+  .wide { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin-top: 24px; }
+  th, td { text-align: left; padding: 8px 16px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--frost); font-weight: 400; }
+  ul { list-style: none; margin-top: 16px; }
+  li::before { content: "· "; color: var(--flake); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="lockup.svg" alt="The yuukii logo: the kanji for snow in square dots, then the name">
+    <div>
+      <h1>a quiet terminal for busy agents.</h1>
+      <p>snow settles. the work stays.</p>
+    </div>
+  </header>
+
+  <section>
+    <h2>The idea</h2>
+    <p>Many agents move at once. The window stays quiet, and each change settles where you can read it. The character is quiet, exact and square.</p>
+    <p class="quiet">The name is written yuukii, in lower case. The mark is 雪, snow, which Japanese reads as yuki.</p>
+  </section>
+
+  <section>
+    <h2>The mark</h2>
+    <div class="two">
+      <div>
+        <p>雪 built from square dots, as a terminal builds all things from cells. The four rain drops are four flakes: the only colored part, and the only part that moves.</p>
+        <ul>
+          <li>24 by 26 dots, strokes 2 dots wide</li>
+          <li>gap: 0.18 of the dot step</li>
+          <li>clear space: 4 dots</li>
+          <li>smallest: mark 32 px, lockup 160 px wide</li>
+        </ul>
+      </div>
+      <figure><img src="grid.svg" alt="The mark on its dot grid with four dots of clear space"><figcaption>construction</figcaption></figure>
+    </div>
+    <div class="two" style="margin-top:32px">
+      <figure><img src="lockup-stacked.svg" alt="Stacked logo"><figcaption>stacked: square and tall spaces</figcaption></figure>
+      <figure><img src="mark.svg" alt="Mark only"><figcaption>mark: where the name already shows</figcaption></figure>
+    </div>
+    <figure style="margin-top:32px"><img src="wordmark.svg" alt="Name only"><figcaption>wordmark: narrow, low spaces</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>Color</h2>
+    <p>Mostly ink. One accent. On a page: about 85% ink and panel, 12% snow and frost, 3% flake.</p>
+    <div class="swatches">
+      <div class="swatch" style="background:#101114;border:1px solid var(--line)"><b>Ink</b>#101114<br>background</div>
+      <div class="swatch" style="background:#181A1F"><b>Panel</b>#181A1F<br>bars, lists</div>
+      <div class="swatch" style="background:#E8E9ED;color:#101114"><b>Snow</b>#E8E9ED<br>15.6 : 1</div>
+      <div class="swatch" style="background:#7AA2F7;color:#101114"><b>Flake</b>#7AA2F7<br>7.5 : 1</div>
+      <div class="swatch" style="background:#9A9FAA;color:#101114"><b>Frost</b>#9A9FAA<br>7.1 : 1</div>
+    </div>
+    <p style="margin-top:24px">State only, never in the logo: <span style="color:#5FD38D">added #5FD38D</span>, <span style="color:#F7768E">removed #F7768E</span>, <span style="color:#E5C07B">waits #E5C07B</span>.</p>
+    <div class="light">On light (#F4F5F7): ink strokes, <b>flakes #2F5FD0</b>, quiet text #5A606C.</div>
+  </section>
+
+  <section>
+    <h2>Type and shape</h2>
+    <p>One family: Cascadia Code, else the system monospace. 400 for text, 600 for headings, no italics. The name beside the mark is always the dot letters.</p>
+    <ul>
+      <li>square corners, 1 px lines</li>
+      <li>space in steps of 4 px</li>
+      <li>font symbols in one color: ⌘ ⌥ ✻ ⬡ ✧ │</li>
+      <li>no shadows, gradients, glow or emoji</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Motion</h2>
+    <p>Motion shows state. The start screen lasts 2.5 s, and any key or click ends it. With animations off, it does not show.</p>
+    <div class="two" style="margin-top:32px">
+      <figure><img src="splash-1.png" alt="Pieces of the mark falling"><figcaption>0 to 1.5 s: the mark builds</figcaption></figure>
+      <figure><img src="splash-2.png" alt="The name half decoded"><figcaption>0.9 to 1.9 s: the name decodes</figcaption></figure>
+      <figure><img src="splash-3.png" alt="The full logo in the center"><figcaption>hold, in the center</figcaption></figure>
+    </div>
+    <p style="margin-top:24px">A new shell shows the mark with its flakes falling until the shell is ready.</p>
+  </section>
+
+  <section>
+    <h2>Voice</h2>
+    <p>Short, lower case, plain words. Say what happens, not how good it is.</p>
+    <div class="wide"><table>
+      <tr><th>write</th><th>do not write</th></tr>
+      <tr><td>! waits</td><td>Your agent needs your attention!</td></tr>
+      <tr><td>no room for one more split</td><td>Oops! Something went wrong</td></tr>
+      <tr><td>starting pwsh</td><td>Warming up the magic...</td></tr>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>In use</h2>
+    <figure><img src="social.svg" alt="Repository preview card"><figcaption>link and repository preview, 1280 x 640</figcaption></figure>
+    <div class="two" style="margin-top:32px">
+      <figure><img src="avatar.svg" alt="Profile picture"><figcaption>profile picture, 512</figcaption></figure>
+      <div>
+        <h3>Files</h3>
+        <p class="quiet">SVG and PNG of each logo are in this folder, with yuukii.ico for the app. make.py draws them all from one grid.</p>
+        <h3>Do not</h3>
+        <ul>
+          <li>round the dots or add effects</li>
+          <li>color a stroke, or one flake alone</li>
+          <li>stretch, rotate or tilt the mark</li>
+          <li>put the logo on a photo or pattern</li>
+          <li>mix an agent's logo into ours</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>
