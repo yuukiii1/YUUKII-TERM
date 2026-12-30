@@ -1,0 +1,163 @@
+namespace yuukii
+
+/// What Yuukii passes to Claude Code, so that Claude Code rings the bell when it waits.
+pub const CLAUDE_SETTINGS: str = r#"{"preferredNotifChannel":"terminal_bell"}"#
+
+/// The parts of `text` between `sep` marks.
+fn split(text: str, sep: u32) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let part = ""
+    for c in text.chars() {
+        if c == sep {
+            out.push(part.clone())
+            part = ""
+        } else {
+            std.text.push_char(mut part, c)
+        }
+    }
+    out.push(part)
+    out
+}
+
+/// Keeps only characters that cannot end a PowerShell string or start a command.
+fn plain(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '.' || c == '_' || c == '-' {
+            std.text.push_char(mut out, c)
+        }
+    }
+    out
+}
+
+/// Only web addresses open from a terminal link: a program can print any text as a link.
+fn safe_url(url: str) -> bool {
+    std.text.starts_with(url, "https://") || std.text.starts_with(url, "http://")
+}
+
+/// A Windows notification, and a flash of the taskbar button of the parent process (Yuukii).
+/// `body` is made plain first. The first line marks the process, so that the watcher does not count it as a shell.
+fn alert_script(body: str) -> str {
+    let head = r#"$yuukii = 'yuukii-alert'; $me = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $PID)).ParentProcessId; Add-Type -Namespace Yk -Name Win -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct FLASHWINFO { public uint cbSize; public System.IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; } [DllImport("user32.dll")] public static extern bool FlashWindowEx(ref FLASHWINFO f);'; $w = (Get-Process -Id $me).MainWindowHandle; $f = New-Object Yk.Win+FLASHWINFO; $f.cbSize = [Runtime.InteropServices.Marshal]::SizeOf($f); $f.hwnd = $w; $f.dwFlags = 14; $f.uCount = 5; [void][Yk.Win]::FlashWindowEx([ref]$f); [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]; $x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); $t = $x.GetElementsByTagName('text'); [void]$t.Item(0).AppendChild($x.CreateTextNode('Yuukii')); "#
+    let tail = r#"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($x))"#
+    "${head}[void]$$t.Item(1).AppendChild($$x.CreateTextNode('${plain(body)}')); ${tail}"
+}
+
+/// The digit at `i` of the watcher's `busy` or `claude` digits is 1.
+fn bit(text: str, i: u64) -> bool {
+    let n: u64 = 0u64
+    for c in text.chars() {
+        if n == i { return c == '1' }
+        n += 1u64
+    }
+    false
+}
+
+/// Passed to `agy` for one session: its status line command also gets the quota. `stack_with_default` keeps the line that `agy` shows.
+pub const AGY_SETTINGS: str = r#"{"statusLine":{"type":"command","command":"powershell -NoProfile -NoLogo -ExecutionPolicy Bypass -Command . (Join-Path $env:APPDATA yuukii/agy-status.ps1)","stack_with_default":true}}"#
+
+/// Keeps only the model name and the quota. The rest of the input holds the account email.
+pub const AGY_STATUS: str = r#"$j = [Console]::In.ReadToEnd() | ConvertFrom-Json
+if ($j.quota) { [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'agy-usage.json'), (@{ model = $j.model.id; quota = $j.quota } | ConvertTo-Json -Depth 5 -Compress)) }
+"#
+
+/// The tools with usage limits. A tool is 1, 2 or 3; 0 means none.
+fn tool_name(tool: u64) -> str { if tool == 1u64 { "claude" } else if tool == 2u64 { "codex" } else if tool == 3u64 { "agy" } else { "" } }
+
+/// The tool digit of pane `i` in the watcher's digits.
+fn tool_at(text: str, i: u64) -> u64 {
+    let n: u64 = 0u64
+    for c in text.chars() {
+        if n == i { return if c == '1' { 1u64 } else if c == '2' { 2u64 } else if c == '3' { 3u64 } else { 0u64 } }
+        n += 1u64
+    }
+    0u64
+}
+
+/// Used percent of `tool`: `which` 0 is the 5 hour window, 1 the week. `text` holds six values split by commas.
+fn limit_of(text: str, tool: u64, which: u64) -> Option<u64> {
+    let f = split(text, ',')
+    if tool == 0u64 || f.len() != 6u64 { return .None }
+    percent_of(f[(tool - 1u64) * 2u64 + which])
+}
+
+fn has_limit(text: str, tool: u64) -> bool { limit_of(text, tool, 0u64) is .Some(_) || limit_of(text, tool, 1u64) is .Some(_) }
+
+/// The tool for the meter line: the chosen one, else the one in the active shell, else the first with numbers.
+fn shown_tool(text: str, pick: u64, running: u64) -> u64 {
+    if has_limit(text, pick) { return pick }
+    if has_limit(text, running) { return running }
+    for t in 1u64..4u64 {
+        if has_limit(text, t) { return t }
+    }
+    0u64
+}
+
+/// The choice after a switch: the next tool with numbers, or 0 (follow the shell) when that is the one it follows.
+fn next_pick(text: str, pick: u64, running: u64) -> u64 {
+    let now = shown_tool(text, pick, running)
+    if now == 0u64 { return 0u64 }
+    for step in 1u64..3u64 {
+        let t = (now - 1u64 + step) % 3u64 + 1u64
+        if has_limit(text, t) { return if t == shown_tool(text, 0u64, running) { 0u64 } else { t } }
+    }
+    0u64
+}
+
+/// The choices that stay after a restart.
+pub struct Settings { theme: u64, font: u64, shell: u64, motion: bool, sidebar: bool, notify: bool, list: u64, panel: u64 }
+
+fn number(text: str, fallback: u64) -> u64 {
+    match percent_of(text) { .Some(n) => n, .None => fallback }
+}
+
+/// Reads `name=value` lines. An unknown name or a bad value keeps the value of `base`.
+fn read_settings(text: str, base: Settings) -> Settings {
+    let s = base
+    for raw in split(text, '\n') {
+        let pair = split(plain_line(raw), '=')
+        if pair.len() != 2u64 { continue }
+        let v = pair[1u64].clone()
+        if pair[0u64] == "theme" { if number(v, THEME_COUNT) < THEME_COUNT { s.theme = number(v, 0u64) } }
+        else if pair[0u64] == "font" { if number(v, 0u64) >= 8u64 && number(v, 0u64) <= 32u64 { s.font = number(v, 0u64) } }
+        else if pair[0u64] == "shell" { if number(v, PROFILE_COUNT) < PROFILE_COUNT { s.shell = number(v, 0u64) } }
+        else if pair[0u64] == "animations" { s.motion = v != "off" }
+        else if pair[0u64] == "sidebar" { s.sidebar = v != "off" }
+        else if pair[0u64] == "notify" { s.notify = v != "off" }
+        else if pair[0u64] == "sidebar_width" { if number(v, 0u64) >= 200u64 && number(v, 0u64) <= 420u64 { s.list = number(v, 0u64) } }
+        else if pair[0u64] == "panel_width" { if number(v, 4001u64) <= 4000u64 { s.panel = number(v, 0u64) } }
+    }
+    s
+}
+
+/// A line without the `\r` of a Windows line end and without outer spaces.
+fn plain_line(line: str) -> str {
+    let out = ""
+    for c in line.chars() {
+        if c != '\r' && c != '\u{feff}' { std.text.push_char(mut out, c) }
+    }
+    std.text.trim(out)
+}
+
+fn onoff(v: bool) -> str { if v { "on" } else { "off" } }
+
+fn write_settings(s: Settings) -> str {
+    "theme=${s.theme}\nfont=${s.font}\nshell=${s.shell}\nanimations=${onoff(s.motion)}\nsidebar=${onoff(s.sidebar)}\nnotify=${onoff(s.notify)}\nsidebar_width=${s.list}\npanel_width=${s.panel}\n"
+}
+
+/// One shell of the last run: its profile, whether Claude Code ran in it, and its folder.
+pub struct Tab { profile: u64, claude: bool, cwd: str }
+
+fn write_tab(t: Tab) -> str { "${t.profile}|${if t.claude { 1u64 } else { 0u64 }}|${t.cwd}\n" }
+
+/// At most 12 shells, so that a damaged file cannot start hundreds.
+fn read_tabs(text: str) -> Vec<Tab> {
+    let out: Vec<Tab> = Vec.new<Tab>()
+    for raw in split(text, '\n') {
+        let f = split(plain_line(raw), '|')
+        if f.len() != 3u64 || f[2u64].len() == 0u64 || out.len() >= 12u64 { continue }
+        let profile = number(f[0u64], 0u64)
+        out.push(Tab { profile: if profile < PROFILE_COUNT { profile } else { 0u64 }, claude: f[1u64] == "1", cwd: f[2u64].clone() })
+    }
+    out
+}

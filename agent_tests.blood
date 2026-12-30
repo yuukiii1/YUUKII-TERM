@@ -1,0 +1,39 @@
+namespace yuukii
+
+test "a notification body cannot run a command" {
+    let script = alert_script("shell 1 a'; rm x; ‘$(calc) waits")
+    assert std.text.starts_with(script, "$$yuukii = 'yuukii-alert'")
+    assert plain("a'; ‘$(calc)`\"") == "a calc"
+}
+
+test "only web addresses open" {
+    assert safe_url("https://github.com") && safe_url("http://localhost:3000")
+    assert !safe_url("file:///c:/x.exe") && !safe_url("ms-settings:") && !safe_url("C:\\x.exe")
+}
+
+test "the busy digits follow the shell order" {
+    assert !bit("010", 0u64) && bit("010", 1u64) && !bit("010", 2u64) && !bit("", 0u64)
+}
+
+test "settings survive a round trip and bad values keep the old ones" {
+    let base = Settings { theme: 40u64, font: 13u64, shell: 0u64, motion: true, sidebar: true, notify: true, list: 252u64, panel: 0u64 }
+    let s = read_settings("theme=3\r\nfont=15\r\nshell=2\r\nanimations=off\r\nsidebar=off\r\nnotify=off\r\nsidebar_width=300\r\npanel_width=500\r\n", base)
+    assert s.theme == 3u64 && s.font == 15u64 && s.shell == 2u64 && !s.motion && !s.sidebar && !s.notify
+    assert write_settings(s) == "theme=3\nfont=15\nshell=2\nanimations=off\nsidebar=off\nnotify=off\nsidebar_width=300\npanel_width=500\n"
+    let bad = read_settings("theme=999\nfont=0\nshell=x\nnonsense\n", Settings { theme: 40u64, font: 13u64, shell: 0u64, motion: true, sidebar: true, notify: true, list: 252u64, panel: 0u64 })
+    assert bad.theme == 40u64 && bad.font == 13u64 && bad.shell == 0u64
+}
+
+test "open shells survive a round trip and a damaged line is left out" {
+    let text = write_tab(Tab { profile: 0u64, claude: true, cwd: "D:\\Code\\a b" })
+    let tabs = read_tabs("${text}garbage\n9|0|C:\\x\n")
+    assert tabs.len() == 2u64 && tabs[0u64].claude && tabs[0u64].cwd == "D:\\Code\\a b" && tabs[1u64].profile == 0u64
+}
+
+test "the meter line follows the shell, and a switch walks the tools with numbers" {
+    let text = "28,61,11,38,,"
+    assert limit_of(text, 1u64, 1u64) == .Some(61u64) && limit_of(text, 3u64, 0u64) is .None
+    assert shown_tool(text, 0u64, 2u64) == 2u64 && shown_tool(text, 0u64, 3u64) == 1u64 && shown_tool(",,,,,", 0u64, 1u64) == 0u64
+    assert next_pick(text, 0u64, 0u64) == 2u64 && next_pick(text, 2u64, 0u64) == 0u64
+    assert tool_at("0213", 1u64) == 2u64 && tool_at("0213", 9u64) == 0u64
+}

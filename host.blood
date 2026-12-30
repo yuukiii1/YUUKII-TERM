@@ -1,0 +1,307 @@
+namespace yuukii
+
+/// A program runs in pane `k`, or the pane waits for an answer.
+fn busy(app: App, k: u64) -> bool { app.panes[k].waits || bit(app.kids, k) }
+
+fn any_busy(app: App) -> bool {
+    for k in 0u64..app.panes.len() {
+        if busy(app, k) { return true }
+    }
+    false
+}
+
+/// Pane `k` asks for the user. Without the keyboard, Yuukii also sends a notification and notes the pane to show.
+fn raise_alert(mut app: App, k: u64) {
+    if !app.panes[k].waits && !app.focused && app.notify {
+        app.alert = "shell ${k + 1u64} ${folder_of(app.panes[k].cwd)} waits for you"
+        app.jump = app.panes[k].id + 1u64
+    }
+    app.panes[k].waits = true
+    app.dirty = true
+}
+
+/// Starts a short lived program without a window. A failure only loses the notification or the link.
+fn helper(mut helpers: Vec<ui.terminal.LocalSession>, program: str, args: [str]) needs { pty.PtySys, std.os.Libc } {
+    try {
+        helpers.push(ui.terminal.LocalSession.spawn(program, args, ".", vt.GridSize { rows: 2u64, cols: 80u64 })?)
+    } catch {
+        std.sys.IoError { .. } => {}
+    }
+}
+
+/// Reads the output of each helper, so that it does not block, and removes the ones that ended.
+fn reap(mut helpers: Vec<ui.terminal.LocalSession>) needs { pty.PtySys, std.os.Libc } {
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    let i: u64 = 0u64
+    while i < helpers.len() {
+        rx.clear()
+        try { let _ = helpers[i].poll_read(mut rx)? } catch { std.sys.IoError { .. } => {} }
+        if helpers[i].try_wait() is .Some(_) {
+            try {
+                let ended = helpers.remove(i)?
+                let _ = ended.kill_and_close()
+            } catch {
+                std.NotFound => {}
+            }
+        } else {
+            i += 1u64
+        }
+    }
+}
+
+fn start_watcher(app: App, mut meters: Vec<ui.terminal.LocalSession>) needs { pty.PtySys, std.os.Libc, std.sys.Fs } {
+    try {
+        std.sys.write_text("${app.temp}.ps1", WATCH_SCRIPT)?
+        meters.push(ui.terminal.LocalSession.spawn("pwsh.exe", ["-NoProfile", "-NoLogo", "-File", "${app.temp}.ps1", "${app.temp}.req", "${app.temp}.out"], ".", vt.GridSize { rows: 2u64, cols: 200u64 })?)
+    } catch {
+        std.sys.IoError { .. } => {}
+    }
+}
+
+/// Writes the request for the changed files of each pane's folder, the shown one first.
+fn ask_watcher(mut app: App) needs { std.sys.Fs } {
+    let p = palette(app.theme)
+    let area = term_rect(work_rect(app.win_w, app.win_h, list_width(app.side_on, app.list_w), app.code_open, app.code_w))
+    let shown = if app.code_open { code_width(app.win_w, list_width(app.side_on, app.list_w), true, app.code_w) } else { 0.0 }
+    let size = app.metrics.grid_for(if shown > 0.0 { shown } else { 400.0 }, area.h)
+    let dir = match find(app, app.layout.focused()) { .Some(k) => app.panes[k].cwd.clone(), .None => "." }
+    let dirs = "${dir}\n"
+    let ids: Vec<u64> = Vec.new<u64>()
+    for k in 0u64..app.panes.len() {
+        dirs = "${dirs}${app.panes[k].cwd}\n"
+        ids.push(app.panes[k].id)
+    }
+    app.asked = move ids
+    app.seq += 1u64
+    let colors = "${triple(p.muted)}|${triple(p.added)}|${triple(p.removed)}|${triple(mix(p.bg, p.added, 17u32))}|${triple(mix(p.bg, p.removed, 17u32))}"
+    try {
+        std.sys.write_text("${app.temp}.req", "${app.seq}\n${size.rows}\n${size.cols}\n${app.pick}\n${colors}\n${dirs}end\n")?
+    } catch {
+        std.sys.IoError { .. } => {}
+    }
+}
+
+/// Takes the answer of the watcher: the bar and header, the changed files, the pane notes and the diff.
+fn take_answer(mut app: App, now: u64) needs { std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text("${app.temp}.out")? } catch {
+        std.sys.IoError { .. } => return,
+        std.Malformed { .. } => return,
+    }
+    let lines = split(text, '\n')
+    if lines.len() < 5u64 { return }
+    report(mut app, lines[0u64], now)
+    let list: Vec<str> = Vec.new<str>()
+    for f in split(lines[1u64], '\t') {
+        if f.len() > 0u64 { list.push(f.clone()) }
+    }
+    app.files = move list
+    let notes = split(lines[2u64], '\t')
+    for i in 0u64..app.asked.len() {
+        if i + 1u64 < notes.len() {
+            if find(app, app.asked[i]) is .Some(k) { app.panes[k].change = notes[i + 1u64].clone() }
+        }
+    }
+    let body = ""
+    for i in 4u64..lines.len() {
+        body = if i == 4u64 { lines[i].clone() } else { "${body}\r\n${lines[i]}" }
+    }
+    app.dirty = true
+    // The same diff keeps the place that the user scrolled to.
+    if body == app.diff { return }
+    let area = term_rect(work_rect(app.win_w, app.win_h, list_width(app.side_on, app.list_w), app.code_open, app.code_w))
+    let shown = if app.code_open { code_width(app.win_w, list_width(app.side_on, app.list_w), true, app.code_w) } else { 400.0 }
+    let size = app.metrics.grid_for(shown, area.h)
+    let view = code_view(app, size.rows, size.cols)
+    let actions: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
+    // With wrap off, a long line is cut and the line numbers stay in view.
+    view.feed(std.bytes.of_str("\u{1b}[?7l\u{1b}[?25l${body}").view_of(), now, mut actions)
+    // The terminal shows the last rows. Go up to the first change.
+    let total = lines.len() - 4u64
+    let first_row = match percent_of(lines[3u64]) { .Some(n) => n, .None => 0u64 }
+    let up = if total > size.rows + first_row { total - size.rows - first_row } else { 0u64 }
+    // The library limits one scroll step.
+    while up > 0u64 {
+        let step = if up > 100u64 { 100u64 } else { up }
+        view.handle_input(.Scroll { delta_lines: step.to_i64(), mods: vt.KeyMods.none(), col: 0u64, row: 0u64, x_pt: 0.0, y_pt: 0.0 }, now, mut actions)
+        up -= step
+    }
+    app.code = move view
+    app.diff = body
+}
+
+/// The edge under the pointer: 0 none, 1 the right edge of the sidebar, 2 the left edge of the code panel.
+fn edge_at(app: App, x: f32, y: f32) -> u64 {
+    if y < NAV_H { return 0u64 }
+    let list_w = list_width(app.side_on, app.list_w)
+    if app.side_on && x >= list_w - GRIP && x <= list_w + GRIP { return 1u64 }
+    let code_w = code_width(app.win_w, list_w, app.code_open, app.code_w)
+    let left = app.win_w - code_w
+    if app.code_open && code_w > 0.0 && x >= left - GRIP && x <= left + GRIP { return 2u64 }
+    0u64
+}
+
+/// Moves the edge in the drag to `x`. True when the width changed enough to resize the shells.
+fn drag_to(mut app: App, x: f32) -> bool {
+    let list_w = list_width(app.side_on, app.list_w)
+    let old = if app.drag == 1u64 { list_w } else { code_width(app.win_w, list_w, true, app.code_w) }
+    let want = if app.drag == 1u64 { clamp_to(x, LIST_MIN, LIST_MAX) } else { clamp_to(app.win_w - x, CODE_MIN, app.win_w - list_w - WORK_MIN) }
+    if want - old < 8.0 && old - want < 8.0 { return false }
+    if app.drag == 1u64 { app.list_w = want } else { app.code_w = want }
+    true
+}
+
+/// `Alt+Shift` and an arrow: 0 and 1 widen and narrow the code panel, 2 and 3 the sidebar.
+fn move_edge(mut app: App, way: u64) {
+    let list_w = list_width(app.side_on, app.list_w)
+    let step: f32 = if way == 0u64 || way == 2u64 { 24.0 } else { -24.0 }
+    if way < 2u64 {
+        app.code_w = clamp_to(code_width(app.win_w, list_w, true, app.code_w) + step, CODE_MIN, app.win_w - list_w - WORK_MIN)
+    } else {
+        app.list_w = clamp_to(app.list_w + step, LIST_MIN, LIST_MAX)
+    }
+}
+
+/// The theme, text size and other choices, as they are now.
+fn whole(v: f32) -> u64 {
+    let n: u64 = 0u64
+    while n < 4000u64 && n.to_f32() < v { n += 1u64 }
+    n
+}
+
+fn current_settings(app: App) -> Settings {
+    let font: u64 = 8u64
+    while font < 32u64 && font.to_f32() < app.font_pt { font += 1u64 }
+    Settings { theme: app.theme, font, shell: app.profile, motion: app.motion, sidebar: app.side_on, notify: app.notify, list: whole(app.list_w), panel: whole(app.code_w) }
+}
+
+fn tabs_text(app: App) -> str {
+    let out = ""
+    for i in 0u64..app.layout.count() {
+        if find(app, app.layout.id_at(i)) is .Some(k) {
+            out = "${out}${write_tab(Tab { profile: app.panes[k].profile, claude: bit(app.claude, k), cwd: app.panes[k].cwd.clone() })}"
+        }
+    }
+    out
+}
+
+/// Writes the settings and the open shells when one of them changed. `home` is empty in a test run.
+fn save(mut app: App) needs { std.sys.Fs } {
+    if app.home.len() == 0u64 { return }
+    let settings = write_settings(current_settings(app))
+    let tabs = tabs_text(app)
+    let both = "${settings}${tabs}"
+    if both == app.saved { return }
+    try {
+        std.sys.Fs.make_dir_all(app.home)?
+        std.sys.write_text("${app.home}\\settings.txt", settings)?
+        std.sys.write_text("${app.home}\\tabs.txt", tabs)?
+        app.saved = both
+    } catch {
+        std.sys.IoError { .. } => app.notice = "could not save the settings",
+    }
+}
+
+fn saved_text(path: str) -> str needs { std.sys.Fs } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => "",
+        std.Malformed { .. } => "",
+    }
+}
+
+/// Reads the settings file and writes the Claude Code settings that the prompt passes on.
+fn load(mut app: App, keep_theme: bool, sh: ui.Window) needs { ui.WindowHost, std.sys.Fs } {
+    if app.home.len() == 0u64 { return }
+    try {
+        std.sys.Fs.make_dir_all(app.home)?
+        std.sys.write_text("${app.home}\\claude.json", CLAUDE_SETTINGS)?
+        std.sys.write_text("${app.home}\\agy.json", AGY_SETTINGS)?
+        std.sys.write_text("${app.home}\\agy-status.ps1", AGY_STATUS)?
+    } catch {
+        std.sys.IoError { .. } => {}
+    }
+    let s = read_settings(saved_text("${app.home}\\settings.txt"), current_settings(app))
+    if !keep_theme { app.theme = s.theme }
+    app.profile = s.shell
+    app.motion = s.motion
+    app.side_on = s.sidebar
+    app.notify = s.notify
+    app.list_w = s.list.to_f32()
+    app.code_w = s.panel.to_f32()
+    set_font(mut app, s.font.to_f32(), sh)
+    apply_theme(mut app.code, app.theme)
+}
+
+/// Opens the shells of the last run in their folders. Claude Code resumes once in each folder.
+/// shortcut: `claude --continue` takes the newest conversation of the folder. Save session ids when two agents share a folder.
+fn restore(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Window) needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Fs } {
+    let tabs = read_tabs(if app.home.len() > 0u64 { saved_text("${app.home}\\tabs.txt") } else { "" })
+    let resumed: Vec<str> = Vec.new<str>()
+    for i in 0u64..tabs.len() {
+        let dir = if tabs[i].cwd != "." && there(tabs[i].cwd) { tabs[i].cwd.clone() } else { "." }
+        let id = if app.panes.len() == 0u64 { 0u64 } else { app.layout.add() }
+        add_pane(mut app, mut shells, id, tabs[i].profile, dir, mut sh)
+        let again = dir != "." && !seen(resumed, dir)
+        if tabs[i].claude && again && shells.len() > 0u64 {
+            try { let _ = shells[shells.len() - 1u64].send(std.bytes.of_str("claude --continue\r").view_of())? } catch { std.sys.IoError { .. } => {} }
+            resumed.push(dir.clone())
+        }
+    }
+    if app.panes.len() == 0u64 { add_pane(mut app, mut shells, 0u64, app.profile, ".", mut sh) }
+    app.layout.select(0u64)
+}
+
+fn seen(list: Vec<str>, text: str) -> bool {
+    for i in 0u64..list.len() {
+        if list[i] == text { return true }
+    }
+    false
+}
+
+/// Runs git in `dir`. `.None` when it fails.
+fn git(dir: str, args: [str]) -> Option<str> needs { std.sys.Process } {
+    let command = std.sys.command("git")
+    command.cwd = dir.clone()
+    command.timeout_ns = 30_000_000_000u64
+    for a in args { command.args.push(a.clone()) }
+    try { .Some(std.text.trim(std.sys.Process.run(command)?.stdout)) } catch {
+        std.sys.IoError { .. } => .None,
+        std.sys.Nonzero { .. } => .None,
+    }
+}
+
+/// Makes a git worktree next to the repository of the shown pane, on a new branch, and opens a shell in it.
+/// Yuukii never removes a worktree.
+fn add_worktree(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Window) needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Fs, std.sys.Process } {
+    let dir = match find(app, app.layout.focused()) { .Some(k) => app.panes[k].cwd.clone(), .None => "." }
+    let .Some(top) = git(dir, ["rev-parse", "--show-toplevel"]) else {
+        app.notice = "no git repository here"
+        return
+    }
+    for n in 1u64..20u64 {
+        let path = "${top}-wt${n}"
+        if there(path) { continue }
+        if git(top, ["worktree", "add", path.clone(), "-b", "yuukii/wt${n}"]) is .Some(_) {
+            let id = app.layout.add()
+            add_pane(mut app, mut shells, id, app.profile, path, mut sh)
+            return
+        }
+    }
+    app.notice = "could not make a worktree"
+}
+
+/// Opens the settings file in Notepad. Yuukii reads it at its next start.
+fn open_settings(mut app: App) needs { std.sys.Fs, std.sys.Process } {
+    if app.home.len() == 0u64 { return }
+    save(mut app)
+    let command = std.sys.command("cmd.exe")
+    for a in ["/c", "start", "", "notepad.exe", "${app.home}\\settings.txt"] { command.args.push(a.clone()) }
+    command.timeout_ns = 10_000_000_000u64
+    try { let _ = std.sys.Process.run(command)? } catch {
+        std.sys.IoError { .. } => app.notice = "could not open Notepad",
+        std.sys.Nonzero { .. } => app.notice = "could not open Notepad",
+    }
+}
+
+fn there(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}

@@ -31,16 +31,16 @@ test "steps wrap and a bad number changes nothing" {
 }
 
 test "the work area sits between the list and the code panel" {
-    let with = work_rect(1233.0, 628.0, LIST_W, true)
+    let with = work_rect(1233.0, 628.0, LIST_W, true, 0.0)
     assert with.x == LIST_W + GAP && with.y == NAV_H && with.h == 600.0
-    assert with.w + code_width(1233.0, LIST_W, true) + GAP + with.x == 1233.0
-    let narrow = work_rect(800.0, 628.0, LIST_W, true)
+    assert with.w + code_width(1233.0, LIST_W, true, 0.0) + GAP + with.x == 1233.0
+    let narrow = work_rect(800.0, 628.0, LIST_W, true, 0.0)
     assert !code_shown(800.0, true) && narrow.w == 800.0 - LIST_W - GAP
 }
 
 test "a folded sidebar gives its room to the work area" {
-    let open = work_rect(800.0, 628.0, list_width(true), false)
-    let folded = work_rect(800.0, 628.0, list_width(false), false)
+    let open = work_rect(800.0, 628.0, list_width(true, LIST_W), false, 0.0)
+    let folded = work_rect(800.0, 628.0, list_width(false, LIST_W), false, 0.0)
     assert folded.w - open.w == LIST_W - RAIL_W && folded.x == RAIL_W + GAP
 }
 
@@ -54,5 +54,12 @@ test "the code panel opens for a working agent and can be pinned open or closed"
     assert !panel_open(0u64, false) && panel_open(0u64, true)
     assert panel_open(toggled_pin(false, false), false)
     assert !panel_open(toggled_pin(true, true), true) && toggled_pin(true, false) == 0u64
-    assert code_width(1200.0, LIST_W, false) == STRIP_W && code_width(800.0, LIST_W, false) == 0.0
+    assert code_width(1200.0, LIST_W, false, 0.0) == STRIP_W && code_width(800.0, LIST_W, false, 0.0) == 0.0
+}
+
+test "a dragged width stays in its range and leaves room for the terminal" {
+    assert list_width(true, 50.0) == LIST_MIN && list_width(true, 900.0) == LIST_MAX && list_width(false, 300.0) == RAIL_W
+    assert code_width(1200.0, 252.0, true, 100.0) == CODE_MIN
+    assert code_width(1200.0, 252.0, true, 1000.0) == 1200.0 - 252.0 - WORK_MIN
+    assert code_width(1200.0, 252.0, false, 500.0) == STRIP_W
 }

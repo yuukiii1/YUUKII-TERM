@@ -5,10 +5,24 @@ pub const NAV_H: f32 = 28.0
 pub const HEAD_H: f32 = 20.0
 /// The list of panes on the left.
 pub const LIST_W: f32 = 252.0
+/// The range of the sidebar and of the code panel while the user drags an edge.
+pub const LIST_MIN: f32 = 200.0
+pub const LIST_MAX: f32 = 420.0
+pub const CODE_MIN: f32 = 240.0
+/// The narrowest terminal that a drag leaves.
+pub const WORK_MIN: f32 = 320.0
+/// A press this near an edge starts a drag.
+pub const GRIP: f32 = 4.0
 /// The folded sidebar: a rail of numbers and icons.
 pub const RAIL_W: f32 = 48.0
 /// The meter line below the active pane.
 pub const FOOT_H: f32 = 20.0
+/// The changed files below the list: a header line and one line for each.
+pub const FILES_HEAD: f32 = 26.0
+pub const FILE_H: f32 = 18.0
+
+fn files_height(count: u64) -> f32 { if count == 0u64 { 0.0 } else { FILES_HEAD + count.to_f32() * FILE_H } }
+
 pub const GAP: f32 = 0.0
 /// The closed code panel: a thin strip that opens it.
 pub const STRIP_W: f32 = 24.0
@@ -74,15 +88,19 @@ fn panel_open(pin: u64, working: bool) -> bool { pin == 1u64 || (pin == 0u64 && 
 /// The pin after a click on the panel switch.
 fn toggled_pin(open: bool, working: bool) -> u64 { if !open { 1u64 } else if working { 2u64 } else { 0u64 } }
 
-fn list_width(open: bool) -> f32 { if open { LIST_W } else { RAIL_W } }
+fn clamp_to(v: f32, low: f32, high: f32) -> f32 { if v < low { low } else if v > high && high > low { high } else { v } }
 
-fn code_width(win_w: f32, list_w: f32, on: bool) -> f32 {
-    if code_shown(win_w, on) { (win_w - list_w) / 2.1 } else if win_w >= CODE_MIN_WIN { STRIP_W } else { 0.0 }
+/// `wide` is the width that the user chose.
+fn list_width(open: bool, wide: f32) -> f32 { if open { clamp_to(wide, LIST_MIN, LIST_MAX) } else { RAIL_W } }
+
+/// `wide` is the width that the user chose, or 0 for a share of the window.
+fn code_width(win_w: f32, list_w: f32, on: bool, wide: f32) -> f32 {
+    if code_shown(win_w, on) { if wide > 0.0 { clamp_to(wide, CODE_MIN, win_w - list_w - WORK_MIN) } else { (win_w - list_w) / 2.1 } } else if win_w >= CODE_MIN_WIN { STRIP_W } else { 0.0 }
 }
 
 /// The active pane, header included.
-fn work_rect(win_w: f32, win_h: f32, list_w: f32, code: bool) -> Rect {
-    let cw = code_width(win_w, list_w, code)
+fn work_rect(win_w: f32, win_h: f32, list_w: f32, code: bool, wide: f32) -> Rect {
+    let cw = code_width(win_w, list_w, code, wide)
     let used = if cw > 0.0 { cw + GAP } else { 0.0 }
     Rect { x: list_w + GAP, y: NAV_H, w: win_w - list_w - GAP - used, h: win_h - NAV_H }
 }

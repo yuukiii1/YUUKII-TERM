@@ -86,20 +86,7 @@ fn repeat(mark: str, n: u64) -> str {
 }
 
 /// The parts of `text` between `|` marks.
-fn fields(text: str) -> Vec<str> {
-    let out: Vec<str> = Vec.new<str>()
-    let part = ""
-    for c in text.chars() {
-        if c == '|' {
-            out.push(part.clone())
-            part = ""
-        } else {
-            std.text.push_char(mut part, c)
-        }
-    }
-    out.push(part)
-    out
-}
+fn fields(text: str) -> Vec<str> { split(text, '|') }
 
 fn percent_of(text: str) -> Option<u64> {
     try { .Some(std.text.parse_u64(text)?) } catch {
@@ -107,20 +94,3 @@ fn percent_of(text: str) -> Option<u64> {
         std.Overflow { .. } => .None,
     }
 }
-
-/// PowerShell for the code panel and the bar. It prints the newest changed file with line numbers and marked changes.
-/// The window title carries `yk:branch|added|removed|file|line|fileAdded|fileRemoved|5h%|week%|seconds since the file changed`. The usage numbers come from a file that claude-hud writes.
-/// It has no double quotes, so that it passes as one argument.
-fn diff_script(lines: u64, cols: u64, muted: str, add: str, del: str, add_bg: str, del_bg: str) -> str {
-    let start = "$$ErrorActionPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $$e = [string][char]27; $$b = git rev-parse --abbrev-ref HEAD 2>$$null; $$a = 0; $$d = 0; foreach ($$s in @(git diff HEAD --numstat 2>$$null)) { $$p = $$s.Split([char]9); if ($$p[0] -match '^[0-9]') { $$a += [int]$$p[0]; $$d += [int]$$p[1] } }; $$n = @(git ls-files -o --exclude-standard); $$f = @(git diff HEAD --name-only --relative 2>$$null) + $$n | Where-Object { $$_ -and (Test-Path -LiteralPath $$_) } | Sort-Object { (Get-Item -LiteralPath $$_).LastWriteTime } | Select-Object -Last 1; "
-    let read = "$$r = @(); $$at = -1; $$line = 0; $$fa = 0; $$fd = 0; if ($$f) { $$raw = if ($$n -contains $$f) { git diff --no-index -U99999 -- /dev/null $$f 2>$$null } else { git diff HEAD -U99999 -- $$f 2>$$null }; $$in = $$false; $$o = 0; $$w = 0; foreach ($$l in @($$raw)) { if ($$l -match '^@@ -([0-9]+)[^+]*[+]([0-9]+)') { $$o = [int]$$Matches[1]; $$w = [int]$$Matches[2]; $$in = $$true; continue }; if (-not $$in -or -not $$l) { continue }; $$t = $$l.Substring(1).Replace([string][char]9, '    ') -replace '[\\x00-\\x1F\\x7F]', ''; $$k = $$l[0]; "
-    let mark = "if ($$k -eq '+' -or $$k -eq '-') { if ($$at -lt 0) { $$at = $$r.Count; $$line = [Math]::Max($$w, 1) }; if ($$k -eq '+') { $$num = $$w; $$w++; $$fa++; $$c = '38;2;${add};48;2;${add_bg}' } else { $$num = $$o; $$o++; $$fd++; $$c = '38;2;${del};48;2;${del_bg}' }; $$r += $$e + '[' + $$c + 'm' + ('{0,2} {1}{2}' -f $$num, $$k, $$t).PadRight(${cols}) + $$e + '[0m' } elseif ($$k -eq ' ') { $$r += $$e + '[38;2;${muted}m' + ('{0,2}  {1}' -f $$w, $$t) + $$e + '[0m'; $$w++; $$o++ } } }; "
-    let usage = "$$u5 = ''; $$u7 = ''; $$h = Join-Path $$HOME '.claude\\plugins\\claude-hud\\usage.json'; if ((Test-Path $$h) -and (Get-Item $$h).LastWriteTime -gt (Get-Date).AddHours(-1)) { $$j = Get-Content -Raw $$h | ConvertFrom-Json; if ($$null -ne $$j.five_hour.used_percentage) { $$u5 = [int]$$j.five_hour.used_percentage }; if ($$null -ne $$j.seven_day.used_percentage) { $$u7 = [int]$$j.seven_day.used_percentage } }; "
-    let age = "$$age = ''; if ($$f) { $$age = [int]((Get-Date) - (Get-Item -LiteralPath $$f).LastWriteTime).TotalSeconds }; "
-    let show = "[Console]::Write($$e + ']0;yk:' + (@($$b, $$a, $$d, $$f, $$line, $$fa, $$fd, $$u5, $$u7, $$age) -join '|') + [char]7); if (-not $$f) { 'no changed files here' } elseif (-not $$r.Count) { 'no text to show' } else { $$r | Select-Object -Skip ([Math]::Max(0, $$at - 4)) -First ${lines} }"
-    "${start}${read}${mark}${usage}${age}${show}"
-}
-
-/// PowerShell that prints CPU, memory and download speed into the window title every 2 seconds, as `yks:...`.
-/// Only network cards with a gateway count, so that virtual cards do not add the same bytes twice. No double quotes.
-pub const SYSTEM_SCRIPT: str = "$$ErrorActionPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; function rx { $$t = [long]0; foreach ($$i in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) { if ($$i.OperationalStatus -eq 'Up' -and $$i.GetIPProperties().GatewayAddresses.Count) { $$t += $$i.GetIPStatistics().BytesReceived } }; $$t }; $$e = [string][char]27; $$last = rx; $$sw = [Diagnostics.Stopwatch]::StartNew(); while ($$true) { Start-Sleep -Seconds 2; $$c = (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter 'Name=''_Total''').PercentProcessorTime; $$o = Get-CimInstance Win32_OperatingSystem; $$m = [int](100 - 100 * $$o.FreePhysicalMemory / $$o.TotalVisibleMemorySize); $$now = rx; $$b = [Math]::Max(0, ($$now - $$last) / $$sw.Elapsed.TotalSeconds); $$sw.Restart(); $$last = $$now; $$v = if ($$b -ge 1MB) { '{0:0.0} MB/s' -f ($$b / 1MB) } else { '{0:0} KB/s' -f ($$b / 1KB) }; [Console]::Write($$e + ']0;yks:cpu ' + $$c + '%  ram ' + $$m + '%  ' + [char]0x2193 + ' ' + $$v + [char]7) }"
