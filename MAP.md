@@ -11,7 +11,7 @@ A terminal for AI agents, written in Blood 0.0.27, Windows 11. Private repositor
 `main.blood` owns the window and loop. It uses `Layout` (layout.blood) for tabs and panes, `palette` (theme.blood) for colors, `command_for` (keys.blood) for keys. Terminal panes, PTY and window come from the packages `ui.terminal`, `pty`, `vt`, `ui`.
 
 ## Keys
-Ctrl+Shift+T new tab, D split, W close pane, E next theme, M animations on or off, Left/Right move focus. Ctrl+Tab next tab. Click a tab or a pane to select it. In the bar: `x` closes a tab, `[+]` adds one, `<theme>` changes the theme. Ctrl+Shift+C/V/F (copy, paste, find) come from `ui.terminal`.
+Ctrl+Shift+T new tab, D split, W close pane, E next theme, M animations on or off, Left/Right move focus. Ctrl+Shift+S next shell profile. Ctrl+Tab next tab. Alt+1..9 tab by number. Ctrl+= Ctrl+- Ctrl+0 zoom. Right click pastes; a selection is copied. Click a tab or a pane to select it. In the bar: `x` closes a tab, `[+]` adds one, `<theme>` changes the theme. Ctrl+Shift+C/V/F (copy, paste, find) come from `ui.terminal`.
 
 ## Files
 - `package.blood`: manifest; `ffi: Ffi {}`, dependencies `ui`, `ui.terminal`, `pty`, `vt`, `ui.tokens` from `.Blood`, grants for `http`, `schedule`, `tls`, `tls.io`.
@@ -22,28 +22,31 @@ Ctrl+Shift+T new tab, D split, W close pane, E next theme, M animations on or of
 - `docs/superpowers/plans/2026-12-30-yuukii-first-build.md`: plan of the first build (spec steps 0, 1 and theme colors).
 - `main.blood`, `layout.blood`, `theme.blood`, `keys.blood`: code, below.
 - `status.blood`: activity graph and loader, below.
+- `shell.blood`, `shell_tests.blood`: shell profiles and tab titles, below.
+- `docs/FEATURES.md`: Linux terminal and Tabby features with their state.
 - `layout_tests.blood`, `theme_tests.blood`, `keys_tests.blood`, `status_tests.blood`: tests, below.
 
 ## main.blood
 - `FONT_PT` 14, `WIN_W` 1000, `WIN_H` 620: font size and first window size.
-- `Pane { id, state }`: one terminal pane (`ui.terminal.PaneState`).
-- `App { panes, layout, metrics, theme, face, win_w, win_h, dirty, notice, motion, clicked, meter, busy, step, clock }`: draw model. Sessions are linear, so they sit in a separate `shells` list at the same index as `panes`.
+- `Pane { id, state, title }`: one terminal pane (`ui.terminal.PaneState`) and its tab title.
+- `App { panes, layout, metrics, theme, face, win_w, win_h, dirty, notice, motion, clicked, meter, busy, step, clock, profile, font_pt, headless }`: draw model. Sessions are linear, so they sit in a separate `shells` list at the same index as `panes`.
 - `ink(rgb) -> ui.Color`: 0xRRGGBB to UI color; used by `draw`.
 - `vt_rgb(rgb) -> vt.Rgb`: 0xRRGGBB to terminal color; used by `apply_theme`.
 - `apply_theme(state, index)`: sets the terminal palette; `min_contrast` 4.5 on light themes; used by `start_pane`, `run_command`.
 - `find(app, id) -> Option<index>`: pane id to list index.
-- `Msg`: clicks in the bar: `Select(tab)`, `Close(tab)`, `NewTab`, `NextTheme`.
+- `Msg`: clicks in the bar: `Select(tab)`, `Close(tab)`, `NewTab`, `NextTheme`, `NextShell`.
 - `on(app, msg, cmds)`: stores the click for `pump`.
 - `cell(view, key, text, w, style)`: one square text cell of the bar; used by `draw`.
 - `draw(app, view)`: the one text bar (name, tabs, `[+]`, notice, loader and graph, theme, clock) and the visible panes with springs; called by `pump`.
 - `clock_text() -> str`: local `HH:MM`, `--:--` when the zone fails; used by `run`, `pump`.
 - `close_tab(app, shells, tab, window) -> bool`: closes each pane of a tab; false for the last pane.
 - `bind_font(window) -> face`: "CaskaydiaCove NFM", else "CaskaydiaMono NFM", else default mono; used by `run`.
-- `metrics_for(window, face, headless) -> CellMetrics`: cell size and display scale; used by `run`.
+- `set_font(app, pt, window)`: text size of all panes, 8 to 32 points; used by `run_command`.
+- `metrics_for(window, face, pt, headless) -> CellMetrics`: cell size and display scale; used by `run`.
 - `PROMPT`: PowerShell prompt of Yuukii shells: `@ ` when the folder has a git remote, then the path; used by `start_pane`.
-- `start_pane(app, id, shells) -> Option<Pane>`: starts `pwsh.exe`, else `powershell.exe`; used by `add_pane`.
+- `start_pane(app, id, shells) -> Option<Pane>`: starts the current profile, copy on select on; used by `add_pane`.
 - `relayout(app, shells, now, actions, window)`: sends size and focus to visible panes, marks redraw.
-- `flush(app, shells, k, now, actions, window)`: does pane actions: PTY write and resize, clipboard copy and paste.
+- `flush(app, shells, k, now, actions, window)`: does pane actions: PTY write and resize, clipboard copy and paste, tab title, bell notice.
 - `close_pane(app, shells, id, window) -> bool`: removes pane and ends its shell; false for the last pane.
 - `add_pane(app, shells, id, window)`: adds the pane of a split or tab; on failure sets `notice` and undoes.
 - `run_command(app, shells, cmd, now, actions, window) -> bool`: does a `Cmd`; false means exit.
@@ -52,13 +55,13 @@ Ctrl+Shift+T new tab, D split, W close pane, E next theme, M animations on or of
 - `main() -> exit code`: reads flags, provides services, calls `run`.
 
 ## layout.blood
-- `NAV_H` 28, `TAB_W` 128, `TAB_MIN_W` 64, `NAV_SIDE_W` 560, `MIN_PANE_W` 440, `PANE_GAP` 1: sizes used by `draw`, `pane_rect`, mouse tests.
+- `NAV_H` 28, `TAB_W` 144, `TAB_MIN_W` 64, `NAV_SIDE_W` 640, `MIN_PANE_W` 440, `PANE_GAP` 1: sizes used by `draw`, `pane_rect`, mouse tests.
 - `Tab { key, ids, focus }`, `Layout { tabs, active, next_id }`, `Rect { x, y, w, h }`.
 - `Layout.new()`: one tab, pane 0.
 - `Layout.focused() -> id`, `tab_count()`, `pane_count()` (active tab), `visible(i) -> id`.
 - `Layout.split() -> id`, `new_tab() -> id`: add a pane and focus it.
 - `Layout.close(id) -> bool`: removes a pane; empty tab goes; false for the last pane.
-- `Layout.tab_key(t)`, `tab_ids(t)`: stable key for animation, pane ids of a tab.
+- `Layout.tab_key(t)`, `tab_focus(t)`, `tab_ids(t)`: stable key for animation, pane ids of a tab.
 - `Layout.focus_visible(i)`, `move_focus(forward)`, `next_tab()`.
 - `pane_rect(i, n, win_w, win_h) -> Rect`: equal columns below the bar.
 - `can_split(n, win_w) -> bool`: false when panes would be narrower than `MIN_PANE_W`; used by `run_command`.
@@ -70,7 +73,7 @@ Ctrl+Shift+T new tab, D split, W close pane, E next theme, M animations on or of
 - `channel(rgb, shift)`, `luminance(rgb)`, `contrast(a, b)`: WCAG contrast; used by tests.
 
 ## keys.blood
-- `Cmd`: `NewTab, Split, Close, NextTab, FocusLeft, FocusRight, NextTheme, ToggleMotion`.
+- `Cmd`: `NewTab, Split, Close, NextTab, FocusLeft, FocusRight, NextTheme, ToggleMotion, NextShell, ZoomIn, ZoomOut, ZoomReset, GoTab(n)`.
 - `command_for(code, mods) -> Option<Cmd>`: `None` means the key goes to the shell; called by `pump` with `ui.terminal.mods_from_host_for` (on Windows the raw host bit 0 is Ctrl).
 
 ## status.blood
@@ -79,8 +82,14 @@ Ctrl+Shift+T new tab, D split, W close pane, E next theme, M animations on or of
 - `mark(level) -> str`: ASCII level `_.:-=+*#`. `Meter.spark() -> str`: the graph; used by `draw`.
 - `spinner(step) -> str`: `|/-\` loader; used by `draw`.
 
+## shell.blood
+- `PROFILE_COUNT` 4. `profile_name(i) -> str`: pwsh, cmd, bash, wsl; index wraps; used by `draw`, `start_pane`, `run_command`.
+- `tab_title(title) -> str`: last path part, no `.exe`, 10 characters; used by `flush`.
+- `spawn_profile(i, size) -> Option<LocalSession>`: starts the shell (pwsh falls back to powershell; Git Bash has a fixed path); used by `start_pane`.
+
 ## Tests
 - `layout_tests.blood`: tests of ids and focus, close, hidden tab, wrap, rectangles, split limit, tab key, tab width.
 - `status_tests.blood`: 3 tests (graph, period, loader wrap).
 - `theme_tests.blood`: 2 tests (contrast 4.5, index wraps).
-- `keys_tests.blood`: constants `WIN_CTRL`, `WIN_SHIFT`, helper `on_windows`; 3 tests.
+- `keys_tests.blood`: constants `WIN_CTRL`, `WIN_SHIFT`, helper `on_windows`; 4 tests.
+- `shell_tests.blood`: 2 tests (profile names, tab title).

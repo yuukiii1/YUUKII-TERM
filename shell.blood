@@ -1,0 +1,42 @@
+namespace yuukii
+
+pub const PROFILE_COUNT: u64 = 4u64
+
+/// The shell profiles, in the order that `Ctrl+Shift+S` cycles them.
+fn profile_name(i: u64) -> str {
+    match i % PROFILE_COUNT { 0u64 => "pwsh", 1u64 => "cmd", 2u64 => "bash", _ => "wsl" }
+}
+
+/// A program title is often a path. The bar shows its last part without `.exe`, at most 10 characters.
+fn tab_title(title: str) -> str {
+    let windows = try { std.text.rsplit_once(title, "\\")?.after } catch { std.NotFound => title }
+    let last = try { std.text.rsplit_once(windows, "/")?.after } catch { std.NotFound => windows }
+    let name = try { std.text.rsplit_once(last, ".exe")?.before } catch { std.NotFound => last }
+    let short = ""
+    let count: u64 = 0u64
+    for c in name.chars() {
+        if count == 10u64 { break }
+        std.text.push_char(mut short, c)
+        count += 1u64
+    }
+    short
+}
+
+/// Starts profile `i`. `pwsh` falls back to Windows PowerShell.
+fn spawn_profile(i: u64, size: vt.GridSize) -> Option<ui.terminal.LocalSession> needs { pty.PtySys, std.os.Libc } {
+    try {
+        match i % PROFILE_COUNT {
+            0u64 => try {
+                .Some(ui.terminal.LocalSession.spawn("pwsh.exe", ["-NoLogo", "-NoExit", "-Command", PROMPT], ".", size)?)
+            } catch {
+                std.sys.IoError { .. } => .Some(ui.terminal.LocalSession.spawn("powershell.exe", ["-NoLogo", "-NoExit", "-Command", PROMPT], ".", size)?),
+            },
+            1u64 => .Some(ui.terminal.LocalSession.spawn("cmd.exe", [], ".", size)?),
+            // shortcut: fixed Git for Windows path. Read the registry when someone installs it elsewhere.
+            2u64 => .Some(ui.terminal.LocalSession.spawn("C:\\Program Files\\Git\\bin\\bash.exe", ["--login", "-i"], ".", size)?),
+            _ => .Some(ui.terminal.LocalSession.spawn("wsl.exe", [], ".", size)?),
+        }
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}

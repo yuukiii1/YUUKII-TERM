@@ -1,0 +1,13 @@
+namespace yuukii
+
+test "profile names wrap" {
+    assert profile_name(0u64) == "pwsh" && profile_name(PROFILE_COUNT) == "pwsh"
+    assert profile_name(2u64) == "bash"
+}
+
+test "a tab title is the short last part of a path" {
+    assert tab_title("C:\\Program Files\\PowerShell\\7\\pwsh.exe") == "pwsh"
+    assert tab_title("UCRT64:/d/Code/yuukii") == "yuukii"
+    assert tab_title("vim") == "vim"
+    assert tab_title("a very long program title") == "a very lon"
+}

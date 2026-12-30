@@ -1,10 +1,10 @@
 namespace yuukii
 
 pub const NAV_H: f32 = 28.0
-pub const TAB_W: f32 = 128.0
+pub const TAB_W: f32 = 144.0
 pub const TAB_MIN_W: f32 = 64.0
 /// Room that the other bar modules need beside the tabs.
-pub const NAV_SIDE_W: f32 = 560.0
+pub const NAV_SIDE_W: f32 = 640.0
 /// PowerShell warns below 50 columns, which is about this width.
 pub const MIN_PANE_W: f32 = 440.0
 pub const PANE_GAP: f32 = 1.0
@@ -40,6 +40,8 @@ fn Layout.tab_ids(l: Layout, t: u64) -> Vec<u64> {
     for p in 0u64..l.tabs[t].ids.len() { ids.push(l.tabs[t].ids[p]) }
     ids
 }
+
+fn Layout.tab_focus(l: Layout, t: u64) -> u64 { l.tabs[t].ids[l.tabs[t].focus] }
 
 fn Layout.pane_count(l: Layout) -> u64 { l.tabs[l.active].ids.len() }
 
