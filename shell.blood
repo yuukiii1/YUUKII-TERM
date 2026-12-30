@@ -44,9 +44,6 @@ fn folder_of(path: str) -> str {
     first(if last.len() > 0u64 { last } else { path }, 22u64)
 }
 
-/// A short form of the context.
-fn tab_title(context: str) -> str { first(context, 10u64) }
-
 /// Starts profile `i` in `dir`. `pwsh` falls back to Windows PowerShell.
 fn spawn_profile(i: u64, dir: str, size: vt.GridSize) -> Option<ui.terminal.LocalSession> needs { pty.PtySys, std.os.Libc } {
     try {

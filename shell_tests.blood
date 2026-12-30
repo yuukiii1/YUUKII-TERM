@@ -11,11 +11,6 @@ test "the context of a pane is the program title, or the program name" {
     assert context_of("git log origin/main") == "git log origin/main"
 }
 
-test "the bar shows the first 10 characters of the context" {
-    assert tab_title("Fix the login bug") == "Fix the lo"
-    assert tab_title("pwsh") == "pwsh"
-}
-
 test "each shell has its own icon" {
     assert profile_icon(0u64) == "⌘" && profile_icon(3u64) == "♟"
 }
