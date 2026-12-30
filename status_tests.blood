@@ -1,0 +1,21 @@
+namespace yuukii
+
+test "the graph is flat when quiet and highest for the busiest bucket" {
+    let m = Meter.new(0u64)
+    assert m.spark() == "____________"
+    m.add(8000u64)
+    assert m.spark() == "___________#"
+}
+
+test "the meter moves only after its period and reports when the picture changes" {
+    let m = Meter.new(0u64)
+    assert !m.roll(BUCKET_NS * 3u64)
+    m.add(8000u64)
+    assert !m.roll(BUCKET_NS * 3u64 + 1u64)
+    assert m.roll(BUCKET_NS * 4u64)
+    assert m.spark() == "__________#_"
+}
+
+test "spinner frames wrap" {
+    assert spinner(0u64) == spinner(4u64) && spinner(0u64) != spinner(1u64)
+}

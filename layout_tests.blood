@@ -41,10 +41,31 @@ test "focus and tab changes wrap" {
     assert l.focused() == b
 }
 
-test "panes fill the window between the bars without overlap" {
+test "panes fill the window below the bar without overlap" {
     let left = pane_rect(0u64, 2u64, 901.0, 600.0)
     let right = pane_rect(1u64, 2u64, 901.0, 600.0)
-    assert left.x == 0.0 && left.y == TAB_BAR_H
+    assert left.x == 0.0 && left.y == NAV_H
     assert left.w == 450.0 && right.x == 451.0 && right.w == 450.0
-    assert left.h == 600.0 - TAB_BAR_H - STATUS_H
+    assert left.h == 600.0 - NAV_H
+}
+
+test "a split is refused when the panes would be too narrow for a shell" {
+    assert can_split(1u64, 1000.0)
+    assert !can_split(2u64, 1000.0)
+    assert can_split(3u64, 1900.0)
+    assert !can_split(4u64, 1900.0)
+}
+
+test "a tab keeps its key when an earlier tab closes" {
+    let l = Layout.new()
+    let b = l.new_tab()
+    let key = l.tab_key(1u64)
+    assert l.close(0u64)
+    assert l.tab_key(0u64) == key && l.tab_ids(0u64).len() == 1u64 && l.tab_ids(0u64)[0u64] == b
+}
+
+test "tabs shrink to fit the bar but stay wide enough for the close icon" {
+    assert tab_width(2u64, 1000.0) == TAB_W
+    assert tab_width(8u64, 1000.0) < TAB_W
+    assert tab_width(50u64, 1000.0) == TAB_MIN_W
 }

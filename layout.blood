@@ -1,11 +1,15 @@
 namespace yuukii
 
-pub const TAB_BAR_H: f32 = 34.0
-pub const STATUS_H: f32 = 26.0
-pub const TAB_W: f32 = 120.0
+pub const NAV_H: f32 = 28.0
+pub const TAB_W: f32 = 128.0
+pub const TAB_MIN_W: f32 = 64.0
+/// Room that the other bar modules need beside the tabs.
+pub const NAV_SIDE_W: f32 = 560.0
+/// PowerShell warns below 50 columns, which is about this width.
+pub const MIN_PANE_W: f32 = 440.0
 pub const PANE_GAP: f32 = 1.0
 
-struct Tab { ids: Vec<u64>, focus: u64 }
+struct Tab { key: u64, ids: Vec<u64>, focus: u64 }
 
 /// Which panes exist, in which tab, and which one has the keyboard. Pane ids are never reused.
 struct Layout { tabs: Vec<Tab>, active: u64, next_id: u64 }
@@ -17,7 +21,7 @@ fn Layout.new() -> Layout {
     let tabs: Vec<Tab> = Vec.new<Tab>()
     let ids: Vec<u64> = Vec.new<u64>()
     ids.push(0u64)
-    tabs.push(Tab { ids: move ids, focus: 0u64 })
+    tabs.push(Tab { key: 0u64, ids: move ids, focus: 0u64 })
     Layout { tabs: move tabs, active: 0u64, next_id: 1u64 }
 }
 
@@ -27,6 +31,15 @@ fn Layout.focused(l: Layout) -> u64 {
 }
 
 fn Layout.tab_count(l: Layout) -> u64 { l.tabs.len() }
+
+/// Stays the same while the tab lives, so that its animation follows it.
+fn Layout.tab_key(l: Layout, t: u64) -> u64 { l.tabs[t].key }
+
+fn Layout.tab_ids(l: Layout, t: u64) -> Vec<u64> {
+    let ids: Vec<u64> = Vec.new<u64>()
+    for p in 0u64..l.tabs[t].ids.len() { ids.push(l.tabs[t].ids[p]) }
+    ids
+}
 
 fn Layout.pane_count(l: Layout) -> u64 { l.tabs[l.active].ids.len() }
 
@@ -46,7 +59,7 @@ fn Layout.new_tab(mut l: Layout) -> u64 {
     l.next_id += 1u64
     let ids: Vec<u64> = Vec.new<u64>()
     ids.push(id)
-    l.tabs.push(Tab { ids: move ids, focus: 0u64 })
+    l.tabs.push(Tab { key: id, ids: move ids, focus: 0u64 })
     l.active = l.tabs.len() - 1u64
     id
 }
@@ -87,8 +100,18 @@ fn Layout.next_tab(mut l: Layout) {
     l.active = (l.active + 1u64) % l.tabs.len()
 }
 
-/// Rectangle of pane `i` of `n` side by side panes, between the tab bar and the status line.
+/// Rectangle of pane `i` of `n` side by side panes, below the bar.
 fn pane_rect(i: u64, n: u64, win_w: f32, win_h: f32) -> Rect {
     let w = (win_w - PANE_GAP * (n - 1u64).to_f32()) / n.to_f32()
-    Rect { x: i.to_f32() * (w + PANE_GAP), y: TAB_BAR_H, w, h: win_h - TAB_BAR_H - STATUS_H }
+    Rect { x: i.to_f32() * (w + PANE_GAP), y: NAV_H, w, h: win_h - NAV_H }
+}
+
+/// Whether `n` panes can become `n + 1` and each stays wide enough.
+fn can_split(n: u64, win_w: f32) -> bool {
+    pane_rect(0u64, n + 1u64, win_w, 0.0).w >= MIN_PANE_W
+}
+
+fn tab_width(tabs: u64, win_w: f32) -> f32 {
+    let w = (win_w - NAV_SIDE_W) / tabs.to_f32()
+    if w > TAB_W { TAB_W } else if w < TAB_MIN_W { TAB_MIN_W } else { w }
 }

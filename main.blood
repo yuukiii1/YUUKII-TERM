@@ -6,6 +6,10 @@ const WIN_H: f32 = 620.0
 
 struct Pane { id: u64, state: ui.terminal.PaneState }
 
+/// What a click in the bar asks for.
+@derive(Copy)
+enum Msg { Select(u64), Close(u64), NewTab, NextTheme }
+
 /// The draw model. The shell sessions are linear, so `draw` cannot hold them: they sit in a separate list at the same index as `panes`.
 struct App {
     panes: Vec<Pane>,
@@ -17,6 +21,12 @@ struct App {
     win_h: f32,
     dirty: bool,
     notice: str,
+    motion: bool,
+    clicked: Option<Msg>,
+    meter: Meter,
+    busy: bool,
+    step: u64,
+    clock: str,
 }
 
 fn ink(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
@@ -50,25 +60,70 @@ fn find(app: App, id: u64) -> Option<u64> {
     .None
 }
 
-fn draw(app: App, mut v: ui.View<u8>) {
+fn on(mut app: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    app.clicked = .Some(msg)
+    cmds
+}
+
+/// One cell of the bar: a full height box with one line of monospace text.
+fn cell(mut v: ui.View<Msg>, key: str, text: str, w: f32, st: ui.StyleId) {
+    v.row(key, ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: NAV_H }, style: st, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+        v.text("t", text, st)
+    }
+}
+
+/// The bar is text only, like the bar of a Linux window manager: square cells and ASCII.
+fn draw(app: App, mut v: ui.View<Msg>) {
     let p = palette(app.theme)
+    let glide: ui.Transition = ui.Transition.Curve(motion.SETTLE.enter)
+    let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let page = v.style(ui.Style { bg: .Some(ink(p.bg)) })
-    let bar = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.muted)) })
-    let tab_on = v.style(ui.Style { bg: .Some(ink(p.bg)), color: .Some(ink(p.accent)) })
-    let tab_off = v.style(ui.Style { color: .Some(ink(p.muted)) })
-    let ring = v.style(ui.Style { border: .Some(ink(p.accent)), border_w: 1.0, clip_children: true })
-    let plain = v.style(ui.Style { border: .Some(ink(p.surface)), border_w: 1.0, clip_children: true })
-    let pane_h = app.win_h - TAB_BAR_H - STATUS_H
+    let bar = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.muted)), font: mono, transition: glide })
+    let logo = v.style(ui.Style { bg: .Some(ink(p.accent)), color: .Some(ink(p.bg)), font: mono, transition: glide })
+    let button = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.accent)), color: .Some(ink(p.text)), hover_color: .Some(ink(p.bg)), font: mono, animate: true, transition: glide })
+    let warn = v.style(ui.Style { color: .Some(ink(p.warning)), font: mono, fade_enter: true, fade_exit: true })
+    let tab_on = v.style(ui.Style { bg: .Some(ink(p.accent)), color: .Some(ink(p.bg)), font: mono, animate: true, transition: glide, fade_enter: true, fade_exit: true, enter_dy: -14.0 })
+    let tab_off = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.bg)), color: .Some(ink(p.muted)), font: mono, animate: true, transition: glide, fade_enter: true, fade_exit: true, enter_dy: -14.0 })
+    let x_on = v.style(ui.Style { color: .Some(ink(p.bg)), hover_bg: .Some(ink(p.bg)), hover_color: .Some(ink(p.removed)), font: mono, animate: true, transition: glide })
+    let x_off = v.style(ui.Style { color: .Some(ink(p.muted)), hover_bg: .Some(ink(p.removed)), hover_color: .Some(ink(p.bg)), font: mono, animate: true, transition: glide })
+    let ring = v.style(ui.Style { border: .Some(ink(p.accent)), border_w: 1.0, clip_children: true, animate: true, transition: glide, fade_enter: true, enter_dy: 18.0 })
+    let plain = v.style(ui.Style { border: .Some(ink(p.surface)), border_w: 1.0, clip_children: true, animate: true, transition: glide, fade_enter: true, enter_dy: 18.0 })
+    let pane_h = app.win_h - NAV_H
+    let tabs = app.layout.tab_count()
+    let tw = tab_width(tabs, app.win_w)
 
     v.col("root", ui.Box.fill().with_style(page)) { mut v =>
-        v.row("tabs", ui.Box { h: ui.Sizing.Fixed { pt: TAB_BAR_H }, style: bar }) { mut v =>
-            for t in 0u64..app.layout.tab_count() {
-                let st = if t == app.layout.active { tab_on } else { tab_off }
-                let mark = if t == app.layout.active { "●" } else { "○" }
-                v.col("tab${t}", ui.Box { w: ui.Sizing.Fixed { pt: TAB_W }, h: ui.Sizing.Fixed { pt: TAB_BAR_H }, style: st, pad: ui.Insets.xy(14.0, 8.0) }) { mut v =>
-                    v.text("label", "${mark} shell ${t + 1u64}", st)
+        v.row("nav", ui.Box { h: ui.Sizing.Fixed { pt: NAV_H }, style: bar, align: ui.Align.Center }) { mut v =>
+            cell(mut v, "logo", "yuukii", 72.0, logo)
+            for t in 0u64..tabs {
+                let active = t == app.layout.active
+                let st = if active { tab_on } else { tab_off }
+                let key = app.layout.tab_key(t)
+                v.row("tab${key}", ui.Box { w: ui.Sizing.Fixed { pt: tw }, h: ui.Sizing.Fixed { pt: NAV_H }, style: st, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                    v.on_click(.Select(t))
+                    v.row("name", ui.Box { w: ui.Sizing.Fill }) { mut v =>
+                        v.text("t", if tw >= 100.0 { "${t + 1u64}:shell${if active { "*" } else { "" }}" } else { "${t + 1u64}" }, st)
+                    }
+                    let x = if active { x_on } else { x_off }
+                    v.row("close", ui.Box { w: ui.Sizing.Fixed { pt: 18.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: x, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                        v.on_click(.Close(t))
+                        v.text("x", "x", x)
+                    }
                 }
             }
+            v.row("plus", ui.Box { w: ui.Sizing.Fixed { pt: 36.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: button, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                v.on_click(.NewTab)
+                v.text("t", "[+]", button)
+            }
+            v.rect("gap_left", ui.Box { w: ui.Sizing.Fill })
+            if app.notice.len > 0u64 { cell(mut v, "notice", "! ${app.notice}", 290.0, warn) }
+            v.rect("gap_right", ui.Box { w: ui.Sizing.Fill })
+            cell(mut v, "activity", "${if app.busy { spinner(app.step) } else { " " }} [${app.meter.spark()}]", 144.0, bar)
+            v.row("theme", ui.Box { w: ui.Sizing.Fixed { pt: 96.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: button, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                v.on_click(.NextTheme)
+                v.text("t", "<${p.name}>", button)
+            }
+            cell(mut v, "clock", app.clock, 64.0, bar)
         }
         v.row("panes", ui.Box { h: ui.Sizing.Fixed { pt: pane_h }, gap: PANE_GAP }) { mut v =>
             let n = app.layout.pane_count()
@@ -78,15 +133,23 @@ fn draw(app: App, mut v: ui.View<u8>) {
                 let edge = if n > 1u64 && id == app.layout.focused() { ring } else { plain }
                 if find(app, id) is .Some(k) {
                     v.col("pane${id}", ui.Box { w: ui.Sizing.Fixed { pt: r.w }, h: ui.Sizing.Fixed { pt: r.h }, style: edge }) { mut v =>
+                        v.spring_size()
                         ui.terminal.view_pane(app.panes[k].state, mut v)
                     }
                 }
             }
         }
-        v.row("status", ui.Box { h: ui.Sizing.Fixed { pt: STATUS_H }, style: bar, pad: ui.Insets.xy(12.0, 4.0) }) { mut v =>
-            let hint = "Ctrl+Shift+ T tab  D split  W close  E theme    Ctrl+Tab next"
-            v.text("status_text", "yuukii  ${p.name}  ${app.notice}    ${hint}", bar)
-        }
+    }
+}
+
+fn clock_text() -> str needs { std.sys.Clock } {
+    try {
+        let t = std.time.local(std.sys.Clock.wall())?
+        let h: u8 = t.time.hour
+        let m: u8 = t.time.minute
+        "${if h < 10 { "0" } else { "" }}${h}:${if m < 10 { "0" } else { "" }}${m}"
+    } catch {
+        std.sys.IoError { .. } => "--:--",
     }
 }
 
@@ -200,17 +263,29 @@ fn add_pane(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, id: u64, mu
     }
 }
 
+/// Closes each pane of tab `t`. Returns false when the app must exit.
+fn close_tab(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, t: u64, mut sh: ui.Window) -> bool needs { ui.WindowHost, pty.PtySys, std.os.Libc } {
+    let ids = app.layout.tab_ids(t)
+    for i in 0u64..ids.len() {
+        if !close_pane(mut app, mut shells, ids[i], mut sh) { return false }
+    }
+    true
+}
+
 /// Returns false when the app must exit.
 fn run_command(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, cmd: Cmd, now: u64, mut actions: Vec<ui.terminal.PaneAction>, mut sh: ui.Window) -> bool needs { ui.WindowHost, pty.PtySys, std.os.Libc } {
+    app.notice = ""
     match cmd {
         .NewTab => {
             let id = app.layout.new_tab()
             add_pane(mut app, mut shells, id, mut sh)
         }
-        .Split => {
+        .Split => if can_split(app.layout.pane_count(), app.win_w) {
             let id = app.layout.split()
             add_pane(mut app, mut shells, id, mut sh)
-        }
+        } else {
+            app.notice = "no room: make the window wider"
+        },
         .Close => if !close_pane(mut app, mut shells, app.layout.focused(), mut sh) { return false },
         .NextTab => app.layout.next_tab(),
         .FocusLeft => app.layout.move_focus(false),
@@ -219,13 +294,18 @@ fn run_command(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, cmd: Cmd
             app.theme = (app.theme + 1u64) % THEME_COUNT
             for k in 0u64..app.panes.len() { apply_theme(mut app.panes[k].state, app.theme) }
         }
+        .ToggleMotion => {
+            app.motion = !app.motion
+            app.notice = if app.motion { "animations on" } else { "animations off" }
+        }
     }
     relayout(mut app, mut shells, now, mut actions, mut sh)
     true
 }
 
 fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Window, shot: Option<str>, demo: bool) needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Clock } {
-    let scene = ui.Scene.open<u8>(1024u64, WIN_W, WIN_H)
+    let scene = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
+    let motion_on = true
     let actions: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
     let rx = std.bytes.Bytes.with_capacity(65536u64)
     let tracker = ui.terminal.InputTracker.new()
@@ -235,6 +315,8 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
     let start = std.sys.Clock.now()
     let last_output = start
     let demo_step: u64 = 0u64
+    let last_data: u64 = 0u64
+    let clock_at: u64 = 0u64
     let open = true
     relayout(mut app, mut shells, start, mut actions, mut sh)
 
@@ -253,6 +335,8 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             if rx.len() > 0u64 {
                 got = true
                 last_output = now
+                last_data = now
+                app.meter.add(rx.len())
                 app.panes[k].state.feed(rx.view_of(), now, mut actions)
             }
             app.panes[k].state.tick(now, mut actions)
@@ -267,12 +351,13 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
         if !open { break }
 
         // shortcut: polls the shells, so idle output can be 50 ms late. Use a reader thread when the speed test shows it.
-        let wait_ms: u64 = if got { 0u64 } else if now - last_output < 1_000_000_000u64 { 8u64 } else { 50u64 }
+        let wait_ms: u64 = if got { 0u64 } else if scene.wants_frame() { 4u64 } else if now - last_output < 1_000_000_000u64 { 8u64 } else { 50u64 }
         let count = sh.poll(wait_ms, mut std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 64u64))
         for i in 0u64..count {
             let ev = events.get(i)
             let t = std.sys.Clock.now()
-            last_output = t
+            // A tick is not activity, or the loop never goes back to its slow wait.
+            if ev.kind != ui.engine.EV_TICK { last_output = t }
             if ev.kind == ui.engine.EV_QUIT {
                 open = false
                 break
@@ -281,10 +366,20 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                 app.win_w = ev.a.to_f32() / 16.0
                 app.win_h = ev.b.to_f32() / 16.0
                 relayout(mut app, mut shells, t, mut actions, mut sh)
+                // The draw engine needs the new size too, or the bar keeps the first width.
+                scene.input_with(mut app, ui.Input.Resize { width: app.win_w, height: app.win_h }, draw, on)
+                continue
+            }
+            // Ticks move the animations. Without them each one stays at its first frame.
+            if ev.kind == ui.engine.EV_TICK {
+                scene.input_with(mut app, ui.Input.Tick { now_ns: ev.t_ns }, draw, on)
                 continue
             }
             if ev.kind == ui.engine.EV_KEY {
                 if command_for(ev.a, ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.current())) is .Some(cmd) {
+                    // A held key must not open or close many panes.
+                    let repeat = (ev.mods & ui.engine.MOD_REPEAT) != 0u32
+                    if repeat && (cmd == Cmd.NewTab || cmd == Cmd.Split || cmd == Cmd.Close) { continue }
                     if !run_command(mut app, mut shells, cmd, t, mut actions, mut sh) {
                         open = false
                         break
@@ -297,13 +392,34 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                 ptr_x = ev.a.to_f32() / 16.0
                 ptr_y = ev.b.to_f32() / 16.0
             }
-            if ev.kind == ui.engine.EV_DOWN && ptr_y < TAB_BAR_H {
-                let tab = (ptr_x / TAB_W).to_u64()
-                if tab < app.layout.tab_count() {
-                    app.layout.active = tab
-                    relayout(mut app, mut shells, t, mut actions, mut sh)
+            // The bar gets its clicks. It also gets each pointer move, so that hover colors follow.
+            let in_bar = pointer && ptr_y < NAV_H
+            if in_bar || ev.kind == ui.engine.EV_MOVE {
+                if ui.engine.HostEvent.input(ev, ptr_x, ptr_y) is .Some(inp) {
+                    scene.input_with(mut app, inp, draw, on)
                 }
-                continue
+                if app.clicked is .Some(msg) {
+                    app.clicked = .None
+                    let alive = match msg {
+                        .Select(tab) => {
+                            if tab < app.layout.tab_count() { app.layout.active = tab }
+                            relayout(mut app, mut shells, t, mut actions, mut sh)
+                            true
+                        }
+                        .Close(tab) => {
+                            let kept = tab >= app.layout.tab_count() || close_tab(mut app, mut shells, tab, mut sh)
+                            if kept { relayout(mut app, mut shells, t, mut actions, mut sh) }
+                            kept
+                        }
+                        .NewTab => run_command(mut app, mut shells, .NewTab, t, mut actions, mut sh),
+                        .NextTheme => run_command(mut app, mut shells, .NextTheme, t, mut actions, mut sh),
+                    }
+                    if !alive {
+                        open = false
+                        break
+                    }
+                }
+                if in_bar { continue }
             }
             let n = app.layout.pane_count()
             if ev.kind == ui.engine.EV_DOWN {
@@ -362,9 +478,33 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                 }
             }
         }
-        if app.dirty {
+        if motion_on != app.motion {
+            motion_on = app.motion
+            scene.prefer(if motion_on { ui.MotionPref.Full } else { ui.MotionPref.Instant })
+        }
+        // The loader and the graph move only while a shell prints.
+        let busy = after - last_data < 400_000_000u64
+        if busy != app.busy {
+            app.busy = busy
+            app.dirty = true
+        }
+        let step = after / 80_000_000u64
+        if busy && step != app.step {
+            app.step = step
+            app.dirty = true
+        }
+        if app.meter.roll(after) { app.dirty = true }
+        if after - clock_at > 1_000_000_000u64 {
+            clock_at = after
+            let now_text = clock_text()
+            if now_text != app.clock {
+                app.clock = now_text
+                app.dirty = true
+            }
+        }
+        if app.dirty || scene.wants_frame() {
+            if app.dirty { scene.invalidate() }
             app.dirty = false
-            scene.invalidate()
             let kind = scene.step_host_with(app, mut sh, draw)
             let _ = sh.present(mut scene, kind, scene.wants_frame())
         }
@@ -396,6 +536,12 @@ fn run(shot: Option<str>, demo: bool, theme: u64) -> u8 needs { ui.WindowHost, p
         win_h: WIN_H,
         dirty: true,
         notice: "",
+        motion: true,
+        clicked: .None,
+        meter: Meter.new(std.sys.Clock.now()),
+        busy: false,
+        step: 0u64,
+        clock: clock_text(),
     }
     let shells: Vec<ui.terminal.LocalSession> = Vec.new<ui.terminal.LocalSession>()
     add_pane(mut app, mut shells, 0u64, mut sh)
