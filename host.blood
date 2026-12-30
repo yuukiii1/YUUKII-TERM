@@ -201,7 +201,7 @@ fn save(mut app: App) needs { std.sys.Fs } {
     try {
         std.sys.Fs.make_dir_all(app.home)?
         std.sys.write_text("${app.home}\\settings.json", settings)?
-        std.sys.write_text("${app.home}\\tabs.txt", tabs)?
+        if app.own_tabs { std.sys.write_text("${app.home}\\tabs.txt", tabs)? }
         app.saved = both
         app.seen = settings.clone()
     } catch {

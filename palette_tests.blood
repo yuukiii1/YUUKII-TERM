@@ -1,0 +1,7 @@
+namespace yuukii
+
+test "every word of the query must be in the command" {
+    assert matches("show cpu and ram: on", "RAM cpu") && matches("zoom in", "") && matches("new shell", "new ")
+    assert !matches("new shell", "new theme")
+    assert rubbed("abc") == "ab" && rubbed("") == ""
+}

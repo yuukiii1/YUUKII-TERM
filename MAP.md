@@ -1,6 +1,6 @@
 # Yuukii: map
 
-A terminal for AI agents, written in Blood 0.0.27, Windows 11. Private repository: github.com/yuukiii1/yuukii.
+A terminal for AI agents, written in Blood 0.0.27, Windows 11. Private repository: github.com/yuukiii1/YUUKII-TERM.
 
 ## Run, test, build (PowerShell, in the project root)
 - Add Blood to PATH: `$env:Path = "$env:LOCALAPPDATA\Programs\Blood\bin;$env:Path"`
@@ -33,6 +33,8 @@ Ctrl+Shift+T new shell, D split, N new worktree shell, W close, E next theme, M 
 - `%TEMP%\yuukii-<start>.ps1/.req/.out`: the watcher script, its request and its answer.
 - AI usage sources, all outside the project: `%USERPROFILE%\.claude\plugins\claude-hud\usage.json` (claude-hud writes it, `display.externalUsageWritePath`), `%USERPROFILE%\.codex\sessions\**\*.jsonl` (`rate_limits`), `agy-usage.json` above.
 - `shell.blood`, `shell_tests.blood`: shell profiles and tab titles, below.
+- `README.md`: the repository page. `docs/GUIDE.md`: the user guide (install, window, palette, keys, agents, `settings.json`, problems, build); `site/build.py` makes `site/docs.html` from it. `docs/shots/`: `main`, `palette`, `settings` pictures for both.
+- `site/`: the website. `index.html` (terminal page: `REPO`, `commands` table of `-help`, `download`, `repo`, `features`, `keys`, `palette`, `settings`, `docs`, `about`, `clear`; `alias`; `run(text)`; history, Tab; types `-help` at start via `start()`), `style.css` (both pages), `build.py` (`inline`, `slug`, `convert`, `run`: docs.html, pictures, zip), `.vercelignore`. Deploy: `python release.py; python site/build.py; vercel deploy site --prod`. The made files are not in git.
 - `docs/FEATURES.md`: Linux terminal and Tabby features with their state.
 - `docs/design/`: three UI mockups with sample data; `b.html` was chosen and built. `index.html` shows all three.
 - `layout_tests.blood`, `theme_tests.blood`, `keys_tests.blood`, `status_tests.blood`, `agent_tests.blood`: tests, below.
@@ -53,6 +55,10 @@ Ctrl+Shift+T new shell, D split, N new worktree shell, W close, E next theme, M 
 - Page scroll: `account_tab`, `settings_tab` and `themes` put their body in `v.scroll`, and the event loop sends the wheel to the scene while such a page is open (`app.menu >= 2`).
 - Fades (the library `fade_exit` draws nothing here): `fade(now, start, end)` and `left_of(now, from)` (fx.blood, `FADE_NS` 200 ms). `notice_k(app, now)` colors the notice line in `foot` (`foot_button` takes a percent); `left_page`, `left_ns` and `over` in `draw` keep a closed settings, account or theme page while it fades. The loop redraws while either runs. Off with `animations` off. Tabs, panes and lists do not fade out.
 - Bottom bar: `│` separators between the tool name, account and settings.
+- Command palette: `palette.blood` has `matches(label, query)`, `rubbed(query)`, `commands(app, query) -> Vec<Act {name, keys, msg}>`, `palette_tab` (menu `PAL_MENU` 8). `Cmd.Palette` (Ctrl+Shift+P, keys.blood) opens and closes it; `pump` gives it typed letters (`ev.b`), arrows, Enter, wheel; `Msg` `Do(cmd)`, `Run(i)`. State `pal_text`, `pal_at`. `palette_tests.blood`: 1 test.
+- Settings tab: `set_open` (set by `pump` when menu 3 shows), `settings_entry(app, view, w, h, top)`, `tab_count`, `in_settings`, `tab_at(app, x, y)`; `Msg` `ShowSettings`, `ShutSettings`.
+- Drag out: `pull` is the held tab; on a release outside the window `tear_off(app, shells, n, window)` calls `yk_new(dir, shell)` (native/win.c, `--dir`, `--shell`; shell 4 opens settings). An idle shell closes here, a busy or only one stays. A pulled window has `own_tabs` off and does not write `tabs.txt`. win.c keeps the mouse captured while the left button is down.
+- State lamp: `lamp_of(app, k)`: `■` fine, `◆` waits, `▲` failed. `tool_tag` shows the icon for an AI. Close targets are 24 pt. The shell button reads `new: <shell>`. Settings cards: actions, appearance, on / off, display; no zoom rows.
 - Line above a shell: only for a pane with an AI (`tool_at`), with `topic_of(context, folder)` (shell.blood; empty until the chat has a topic). `shell_rect(app, k, cell)` gives a plain shell the whole cell; the loop relayouts when `app.claude` changes (`heads_seen`). Top tabs: `top_tab_w` grows to the longest name (150 to 320 pt), `words_in(bare_title(..), max)` shows whole words only, never `…`.
 - Context percent: `CLAUDE_STATUS` writes `ctx-<session>.txt` in `%APPDATA%\yuukii`; `claude-context($id)` (watch.blood) reads it, else the last message of the transcript (200k window, 1M past 200k); `codex-context` uses `last_token_usage` / `model_context_window`. The `yks` title carries the percents in `tokens`; `foot` shows `gauge("ctx")`: green, yellow from 60, red from 85. The token totals are gone.
 - Loader mark: `mark_row(view, key, text, cw, h, style)` puts each braille letter in its own cell, so a wider fallback font cannot wrap a row. Splash: `NAME_TOP` puts the name's small letters on the middle of the mark; the dot step follows `SPLASH_W`, so the picture is never wider than the window.

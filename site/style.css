@@ -1,0 +1,49 @@
+:root{color-scheme:dark;--ink:#101114;--panel:#181a1f;--line:#2b2e36;--snow:#e8e9ed;--frost:#9a9faa;--flake:#7aa2f7;--ok:#5fd38d;--bad:#f7768e;--wait:#e5c07b}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--ink);color:var(--snow);font:16px/1.6 "Cascadia Code","Cascadia Mono",Consolas,ui-monospace,monospace}
+a{color:var(--flake)}
+:focus-visible{outline:2px solid var(--flake);outline-offset:2px}
+code{color:var(--flake)}
+.bar{display:flex;gap:16px;align-items:center;background:var(--panel);border-bottom:1px solid var(--line);min-height:44px;padding:0 16px 0 0;color:var(--frost)}
+.bar .name{background:var(--flake);color:var(--ink);font-weight:600;align-self:stretch;display:flex;align-items:center;padding:0 16px;text-decoration:none}
+.bar .end{margin-left:auto;display:flex;gap:16px}
+
+/* the terminal page */
+body.term{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+#screen{flex:1;overflow:auto;padding:24px 16px}
+#out{max-width:880px;margin:0 auto}
+.entry{margin-bottom:24px}
+.asked::before{content:"@ visitor> ";color:var(--frost)}
+.cmds{display:grid;grid-template-columns:max-content 1fr;gap:0 24px;margin-top:8px}
+.cmds button{all:unset;cursor:pointer;color:var(--flake);min-height:32px}
+.cmds button:hover{text-decoration:underline}
+.cmds button:focus-visible{outline:2px solid var(--flake)}
+.cmds span{color:var(--frost);align-self:center}
+.entry img{display:block;max-width:100%;height:auto;border:1px solid var(--line);margin-top:8px}
+.muted{color:var(--frost)}
+.bad{color:var(--bad)}
+.mark{width:96px;height:auto;border:0!important}
+form{border-top:1px solid var(--line);background:var(--panel)}
+form label{display:flex;gap:8px;align-items:center;max-width:912px;margin:0 auto;padding:0 16px}
+form label span{color:var(--flake);white-space:nowrap}
+input{flex:1;min-width:0;background:none;border:0;color:var(--snow);font:inherit;min-height:48px;caret-color:var(--flake);outline-offset:-2px}
+input:focus-visible{outline-offset:-6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;max-width:912px;margin:0 auto;padding:0 16px 12px}
+.chips button{font:inherit;background:none;color:var(--snow);border:1px solid var(--line);min-height:44px;padding:0 14px;cursor:pointer}
+.chips button:hover{background:var(--flake);color:var(--ink);border-color:var(--flake)}
+.chips button:active{transform:scale(.97)}
+
+/* the guide */
+body.docs nav{display:flex;flex-wrap:wrap;gap:4px 20px;max-width:880px;margin:24px auto 0;padding:0 16px}
+body.docs main{max-width:880px;margin:0 auto;padding:16px 16px 96px}
+h1{font-size:28px;margin:24px 0 12px}
+h2{font-size:20px;margin:40px 0 12px;border-bottom:1px solid var(--line);padding-bottom:6px}
+p{margin:10px 0}
+ul,ol{margin:10px 0 10px 24px}
+pre{background:var(--panel);border:1px solid var(--line);padding:12px;overflow:auto;margin:12px 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{border:1px solid var(--line);padding:6px 12px;text-align:left;vertical-align:top}
+th{background:var(--panel);font-weight:600}
+@media (max-width:520px){.cmds{grid-template-columns:1fr}.bar>span:not(.end){display:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

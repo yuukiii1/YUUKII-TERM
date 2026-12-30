@@ -31,7 +31,7 @@ struct Pane {
 
 /// What a click outside the work area asks for.
 @derive(Copy, Eq)
-enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth }
+enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings }
 
 /// The draw model. The shell sessions are linear, so `draw` cannot hold them: they sit in a separate list at the same index as `panes`.
 struct App {
@@ -153,6 +153,11 @@ struct App {
     lim_ns: u64,
     shell_ns: u64,
     bar_ns: u64,
+    /// The query of the command palette and the chosen row.
+    pal_text: str, pal_at: u64,
+    /// Settings has a tab until it is closed. `pull` is 1 plus the tab under a held button. A window that was
+    /// pulled out (`own_tabs` off) does not write the list of shells.
+    set_open: bool, pull: u64, own_tabs: bool,
     /// Optional bar/footer readouts bitmask (`UI_LIMIT`, `UI_USAGE`, `UI_CLOCK`, `UI_FILE`, `UI_LINES`).
     ui_flags: u64,
 }
@@ -162,6 +167,11 @@ const LIGHT_ORANGE: u32 = 0xFF9F43u32
 const LIGHT_RED: u32 = 0xFF5F57u32
 
 /// The indicator of a shell: orange when it waits for you, red when its last command failed, else green.
+/// The shape of the state too, so that color is not the only sign: waits, failed, fine.
+fn lamp_of(app: App, k: u64) -> str {
+    if app.panes[k].waits { "◆" } else if app.panes[k].failed { "▲" } else { "■" }
+}
+
 fn light(app: App, k: u64) -> u32 {
     if app.panes[k].waits { LIGHT_ORANGE } else if app.panes[k].failed { LIGHT_RED } else { LIGHT_GREEN }
 }
@@ -249,20 +259,86 @@ fn top_tab_w(app: App, cw: f32) -> f32 {
     let room = app.win_w - RAIL_W - GAP - shell_width(app, cw) - PLUS_W - 260.0
     let want: f32 = 150.0
     for k in 0u64..app.panes.len() {
-        let need = cell_px(bare_title(app.panes[k].context), cw) - 20.0 + 90.0
+        let need = cell_px(bare_title(app.panes[k].context), cw) - 20.0 + 96.0
         if need > want { want = need }
     }
-    clamp_to(room / app.layout.count().to_f32(), 64.0, if want > 320.0 { 320.0 } else { want })
+    clamp_to(room / tab_count(app).to_f32(), 64.0, if want > 320.0 { 320.0 } else { want })
+}
+
+/// The shells, and the settings tab while it is open.
+fn tab_count(app: App) -> u64 { app.layout.count() + if app.set_open { 1u64 } else { 0u64 } }
+
+/// Settings, or a page that it opened, is in front.
+fn in_settings(app: App) -> bool { app.menu == 3u64 || app.menu == 5u64 || app.menu == 7u64 }
+
+/// The tab under the pointer: a row at the side, a column on top.
+fn tab_at(app: App, x: f32, y: f32) -> Option<u64> {
+    let cw = app.metrics.cell_w / app.font_pt * 13.0
+    let from = bar_left(app) - strip_w(app, cw)
+    let n = if app.tabs_top {
+        if y < 0.0 || y >= NAV_H || x < from || app.shell_list { return .None }
+        ((x - from) / top_tab_w(app, cw)).to_u64()
+    } else {
+        if x < 0.0 || x >= list_px(app) || y < NAV_H { return .None }
+        ((y - NAV_H) / (if app.side_on { 28.0 } else { 32.0 })).to_u64()
+    }
+    if n < tab_count(app) { .Some(n) } else { .None }
+}
+
+/// The tab of the settings page, after the shells. `top` is the bar, else the sidebar, wide or folded.
+fn settings_entry(app: App, mut v: ui.View<Msg>, w: f32, h: f32, top: bool) {
+    if !app.set_open { return }
+    let p = palette(app.theme)
+    let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
+    let on = in_settings(app)
+    let box = v.style(ui.Style { bg: .Some(ink(if on { p.bg } else { p.surface })), hover_bg: .Some(ink(p.bg)), border: .Some(ink(if on { p.accent } else { p.surface })), border_w: 1.0, color: .Some(ink(p.text)), font: mono, clip_children: true, animate: true, fade_enter: true })
+    let x = v.style(ui.Style { color: .Some(ink(p.muted)), hover_bg: .Some(ink(p.removed)), hover_color: .Some(ink(p.bg)), pressed_opacity: .Some(0.6), font: mono, animate: true })
+    let wide = top || app.side_on
+    v.row("set_tab:${wide}:${w.to_u64()}", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: box, pad: ui.Insets.xy(if wide { 8.0 } else { 0.0 }, 0.0), gap: 6.0, align: ui.Align.Center, justify: if wide { ui.Justify.Start } else { ui.Justify.Center } }) { mut v =>
+        v.on_click(.ShowSettings)
+        v.text("i", "⚙", box)
+        if wide {
+            v.row("name", ui.Box { w: ui.Sizing.Fill }) { mut v => v.text("t", "settings", box) }
+            v.row("close", ui.Box { w: ui.Sizing.Fixed { pt: 24.0 }, h: ui.Sizing.Fixed { pt: 24.0 }, style: x, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                v.on_click(.ShutSettings)
+                v.text("x", "×", x)
+            }
+        }
+    }
+}
+
+/// A tab that was let go outside of the window: it moves to a window of its own. A running program cannot
+/// move between windows, so a busy shell stays here and the new window gets a fresh shell in the same folder.
+fn tear_off(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, n: u64, mut sh: ui.Window) -> bool needs { Native, ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Fs } {
+    if n >= app.layout.count() {
+        if Native.yk_new(std.bytes.of_str(".").view_of(), PROFILE_COUNT.to_u32()) != 0u32 {
+            app.set_open = false
+            app.menu = 0u64
+        }
+        return true
+    }
+    let id = app.layout.id_at(n)
+    let .Some(k) = find(app, id) else { return true }
+    if Native.yk_new(std.bytes.of_str(app.panes[k].cwd).view_of(), app.panes[k].profile.to_u32()) == 0u32 {
+        app.notice = "could not open a new window"
+        return true
+    }
+    if busy(app, k) {
+        app.notice = "new window opened. this shell stays: it still runs a program"
+    } else if app.layout.count() > 1u64 {
+        return close_pane(mut app, mut shells, id, mut sh)
+    }
+    true
 }
 
 /// Width of the tab strip in the bar: the tabs and `+`, or the shell types while the list is open.
 fn strip_w(app: App, cw: f32) -> f32 {
-    if !app.tabs_top { 0.0 } else if app.shell_list { PICK_W * PROFILE_COUNT.to_f32() } else { top_tab_w(app, cw) * app.layout.count().to_f32() + PLUS_W }
+    if !app.tabs_top { 0.0 } else if app.shell_list { PICK_W * PROFILE_COUNT.to_f32() } else { top_tab_w(app, cw) * tab_count(app).to_f32() + PLUS_W }
 }
 
 fn shell_width(app: App, cw: f32) -> f32 {
     // Room to spare, so that the name of a shell is never cut with `...`.
-    let text = cell_px("${profile_icon(app.profile)} ${profile_name(app.profile)}", cw) + 16.0
+    let text = cell_px("new: ${profile_name(app.profile)}", cw) + 16.0
     let side = list_px(app) - RAIL_W
     if app.side_on && side > text { side } else { text }
 }
@@ -304,7 +380,7 @@ fn entry(app: App, mut v: ui.View<Msg>, i: u64, h: f32) {
     let glide: ui.Transition = if app.drag > 0u64 { ui.Transition.Snap } else { ui.Transition.Curve(motion.SETTLE.enter) }
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let id = app.layout.id_at(i)
-    let on = i == app.layout.active
+    let on = i == app.layout.active && !in_settings(app)
     if find(app, id) is .Some(k) {
         let high = mix(p.surface, p.text, 5u32)
         let box = v.style(ui.Style { bg: .Some(ink(if on { high } else { p.surface })), hover_bg: .Some(ink(high)), clip_children: true, animate: true, transition: glide, fade_enter: true, enter_dy: -10.0 })
@@ -322,13 +398,13 @@ fn entry(app: App, mut v: ui.View<Msg>, i: u64, h: f32) {
                     v.text("i:${tool}", tool_tag(tool, app.panes[k].profile), mark)
                 }
                 v.row("lamp", ui.Box { w: ui.Sizing.Fixed { pt: 10.0 } }) { mut v =>
-                    v.text("l", "■", lamp)
+                    v.text("l:${lamp_of(app, k)}", lamp_of(app, k), lamp)
                 }
-                v.row("name", ui.Box { w: ui.Sizing.Fixed { pt: app.list_w - 104.0 } }) { mut v =>
+                v.row("name", ui.Box { w: ui.Sizing.Fixed { pt: app.list_w - 110.0 } }) { mut v =>
                     v.text("t", app.panes[k].context, name)
                 }
                 if on {
-                    v.row("close", ui.Box { w: ui.Sizing.Fixed { pt: 18.0 }, h: ui.Sizing.Fixed { pt: 18.0 }, style: x, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                    v.row("close", ui.Box { w: ui.Sizing.Fixed { pt: 24.0 }, h: ui.Sizing.Fixed { pt: 24.0 }, style: x, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
                         v.on_click(.Close(i))
                         v.text("x", "×", x)
                     }
@@ -524,7 +600,7 @@ fn foot(app: App, mut v: ui.View<Msg>, w: f32) {
 fn rail_entry(app: App, mut v: ui.View<Msg>, i: u64) {
     let p = palette(app.theme)
     let id = app.layout.id_at(i)
-    let on = i == app.layout.active
+    let on = i == app.layout.active && !in_settings(app)
     if find(app, id) is .Some(k) {
         let tone = if app.panes[k].waits { p.warning } else if std.text.starts_with(app.panes[k].status, "run") { p.added } else { p.muted }
         let st = v.style(ui.Style { bg: .Some(ink(if on { p.bg } else { p.surface })), hover_bg: .Some(ink(p.bg)), border: .Some(ink(if on { p.accent } else if app.panes[k].waits { p.warning } else { p.surface })), border_w: 1.0, color: .Some(ink(tone)), font: ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }, clip_children: true, animate: true, fade_enter: true })
@@ -532,7 +608,7 @@ fn rail_entry(app: App, mut v: ui.View<Msg>, i: u64) {
             v.on_click(.Select(i))
             v.text("i", tool_tag(tool_at(app.claude, k), app.panes[k].profile), st)
             let lamp = v.style(ui.Style { color: .Some(ink(light(app, k))), font: ui.Font { face: app.face, size_pt: 13.0, explicit_face: true } })
-            v.text("l", "■", lamp)
+            v.text("l:${lamp_of(app, k)}", lamp_of(app, k), lamp)
         }
     }
 }
@@ -573,7 +649,7 @@ fn top_tab(app: App, mut v: ui.View<Msg>, i: u64, w: f32, cw: f32) {
     let p = palette(app.theme)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let id = app.layout.id_at(i)
-    let on = i == app.layout.active
+    let on = i == app.layout.active && !in_settings(app)
     if find(app, id) is .Some(k) {
         let box = v.style(ui.Style { bg: .Some(ink(if on { p.bg } else { p.surface })), hover_bg: .Some(ink(p.bg)), border: .Some(ink(if on { p.accent } else if app.panes[k].waits { p.warning } else { p.surface })), border_w: 1.0, clip_children: true, animate: true, fade_enter: true })
         let tool = tool_at(app.claude, k)
@@ -585,14 +661,14 @@ fn top_tab(app: App, mut v: ui.View<Msg>, i: u64, w: f32, cw: f32) {
             v.on_click(.Select(i))
             let tag = tool_tag(tool, app.panes[k].profile)
             v.row("mark", ui.Box { w: ui.Sizing.Fixed { pt: cell_px(tag, cw) - 20.0 } }) { mut v => v.text("i:${tool}", tag, mark) }
-            v.row("lamp", ui.Box { w: ui.Sizing.Fixed { pt: 10.0 } }) { mut v => v.text("l", "■", lamp) }
+            v.row("lamp", ui.Box { w: ui.Sizing.Fixed { pt: 10.0 } }) { mut v => v.text("l:${lamp_of(app, k)}", lamp_of(app, k), lamp) }
             v.row("name", ui.Box { w: ui.Sizing.Fill }) { mut v =>
                 // The place for the name: the tab less its pad, tag, light, close button and gaps.
-                let space = w - 12.0 - (cell_px(tag, cw) - 20.0) - 10.0 - 18.0 - 18.0
+                let space = w - 12.0 - (cell_px(tag, cw) - 20.0) - 10.0 - 24.0 - 18.0
                 if space > cw { v.text("t", words_in(bare_title(app.panes[k].context), (space / cw).to_u64()), name) }
             }
             if on && w >= 84.0 {
-                v.row("close", ui.Box { w: ui.Sizing.Fixed { pt: 18.0 }, h: ui.Sizing.Fixed { pt: 18.0 }, style: x, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                v.row("close", ui.Box { w: ui.Sizing.Fixed { pt: 24.0 }, h: ui.Sizing.Fixed { pt: 24.0 }, style: x, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
                     v.on_click(.Close(i))
                     v.text("x", "×", x)
                 }
@@ -662,36 +738,37 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         v.row("set_head", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 32.0 }, style: head, pad: ui.Insets.xy(16.0, 0.0), align: ui.Align.Center, justify: ui.Justify.SpaceBetween }) { mut v =>
             v.text("title", "⚙ settings", head)
             v.row("close_set", ui.Box { w: ui.Sizing.Fixed { pt: 96.0 }, h: ui.Sizing.Fixed { pt: 22.0 }, style: btn, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
-                v.on_click(.Section(3u64))
+                v.on_click(.ShutSettings)
                 v.text("t", "× close", btn)
             }
         }
         v.scroll("set_body", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, pad: ui.Insets.xy(24.0, 16.0), gap: 16.0 }) { mut v =>
             v.row("set_grid", ui.Box { w: ui.Sizing.Fill, gap: 16.0 }) { mut v =>
                 v.col("left_col", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, gap: 16.0 }) { mut v =>
-                    v.col("general_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
-                        v.text("lbl", "  general", muted)
-                        choice(app, mut v, "code", "⟨⟩ code panel: ${if app.code_open { "open" } else { "closed" }}", row_w, .CodePanel, 0u64)
-                        choice(app, mut v, "shell", "⌥ new shells: ${profile_name(app.profile)}", row_w, .NextShell, 1u64)
-                        choice(app, mut v, "tree", "⑂ new worktree shell", row_w, .Worktree, 2u64)
-                        choice(app, mut v, "notify", "♧ notifications: ${onoff(app.notify)}", row_w, .Notify, 3u64)
-                        choice(app, mut v, "file", "≡ open settings file", row_w, .OpenSettings, 4u64)
-                        choice(app, mut v, "auto", "⟨⟩ panel opens itself: ${onoff(app.auto_panel)}", row_w, .PanelAuto, 5u64)
-                        choice(app, mut v, "fetch", "◇ fast fetch: ${onoff(app.fetch)}", row_w, .Fetch, 6u64)
-                        choice(app, mut v, "posh", "◆ prompt theme (oh my posh)", row_w, .PromptTheme, 7u64)
+                    v.col("act_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+                        v.text("lbl", "  actions", muted)
+                        choice(app, mut v, "all", "⌕ all commands   Ctrl+Shift+P", row_w, .Do(Cmd.Palette), 0u64)
+                        choice(app, mut v, "theme", "◈ theme: ${p.name}  >", row_w, .Themes, 1u64)
+                        choice(app, mut v, "bg", "▣ choose background image", row_w, .BgPick, 2u64)
+                        if app.bg_path.len() > 0u64 { choice(app, mut v, "bgx", "× remove background image", row_w, .BgClear, 2u64) }
+                        choice(app, mut v, "posh", "◆ prompt theme (oh my posh)", row_w, .PromptTheme, 3u64)
+                        choice(app, mut v, "tree", "⑂ new worktree shell", row_w, .Worktree, 4u64)
+                        choice(app, mut v, "file", "≡ open settings file", row_w, .OpenSettings, 5u64)
                     }
                     v.col("look_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
                         v.text("lbl", "  appearance", muted)
-                        choice(app, mut v, "theme", "◈ theme: ${p.name}  >", row_w, .Themes, 0u64)
-                        choice(app, mut v, "bg", "▣ choose background image", row_w, .BgPick, 0u64)
-                        if app.bg_path.len() > 0u64 { choice(app, mut v, "bgx", "× remove background image", row_w, .BgClear, 0u64) }
+                        choice(app, mut v, "shell", "⌥ new shells: ${profile_name(app.profile)}", row_w, .NextShell, 0u64)
                         choice(app, mut v, "tabs", "◫ tabs: ${if app.tabs_top { "on top" } else { "on the side" }}", row_w, .TabsTop, 1u64)
-                        choice(app, mut v, "smooth", "↕ smooth scroll: ${onoff(app.smooth)}", row_w, .Smooth, 1u64)
-                        choice(app, mut v, "motion", "◐ animations: ${onoff(app.motion)}", row_w, .Motion, 1u64)
                         choice(app, mut v, "cursor", "▮ cursor: ${if app.cursor == 1u64 { "bar |" } else if app.cursor == 2u64 { "underline _" } else { "block" }}", row_w, .Cursor, 2u64)
-                        choice(app, mut v, "in", "+ zoom in     Ctrl+=", row_w, .ZoomIn, 3u64)
-                        choice(app, mut v, "out", "− zoom out    Ctrl+-", row_w, .ZoomOut, 4u64)
-                        choice(app, mut v, "reset", "↻ zoom reset  Ctrl+0", row_w, .ZoomReset, 5u64)
+                    }
+                    v.col("switch_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+                        v.text("lbl", "  on / off", muted)
+                        choice(app, mut v, "code", "⟨⟩ code panel: ${if app.code_open { "open" } else { "closed" }}", row_w, .CodePanel, 0u64)
+                        choice(app, mut v, "auto", "⟨⟩ panel opens itself: ${onoff(app.auto_panel)}", row_w, .PanelAuto, 1u64)
+                        choice(app, mut v, "notify", "♧ notifications: ${onoff(app.notify)}", row_w, .Notify, 2u64)
+                        choice(app, mut v, "fetch", "◇ fast fetch: ${onoff(app.fetch)}", row_w, .Fetch, 3u64)
+                        choice(app, mut v, "smooth", "↕ smooth scroll: ${onoff(app.smooth)}", row_w, .Smooth, 4u64)
+                        choice(app, mut v, "motion", "◐ animations: ${onoff(app.motion)}", row_w, .Motion, 5u64)
                     }
                     v.col("display_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
                         v.text("lbl", "  display", muted)
@@ -862,7 +939,7 @@ fn tile(app: App, mut v: ui.View<Msg>, k: u64, r: Rect, main: bool, many: bool) 
                     v.text("t", if many && !main { "${title}  (click)" } else { title }, head)
                 }
                 v.text("s", word, right)
-                v.text("l", "■", lamp)
+                v.text("l:${lamp_of(app, k)}", lamp_of(app, k), lamp)
             }
         }
         if app.panes[k].ready {
@@ -1065,7 +1142,7 @@ fn draw(app: App, mut v: ui.View<Msg>) {
             v.row("shell:${app.profile}:${shell_w}", ui.Box { w: ui.Sizing.Fixed { pt: shell_w }, h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: button, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
                 v.on_click(.NextShell)
                 v.on_right_click(.ShellList)
-                v.text("t", "${profile_icon(app.profile)} ${scr(app, profile_name(app.profile), app.shell_ns)}", button)
+                v.text("t", "new: ${scr(app, profile_name(app.profile), app.shell_ns)}", button)
             }
             if app.side_on { v.rect("edge", ui.Box { w: ui.Sizing.Fixed { pt: GAP }, h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: rule }) }
             if app.tabs_top {
@@ -1074,6 +1151,7 @@ fn draw(app: App, mut v: ui.View<Msg>) {
                 } else {
                     let tw = top_tab_w(app, cw)
                     for i in 0u64..app.layout.count() { top_tab(app, mut v, i, tw, cw) }
+                    settings_entry(app, mut v, tw, NAV_H - GAP, true)
                     v.row("plus", ui.Box { w: ui.Sizing.Fixed { pt: PLUS_W }, h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: button, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
                         v.on_click(.NewPane)
                         v.on_right_click(.ShellList)
@@ -1113,6 +1191,7 @@ fn draw(app: App, mut v: ui.View<Msg>) {
                     } else {
                         for i in 0u64..app.layout.count() { rail_entry(app, mut v, i) }
                     }
+                    settings_entry(app, mut v, list_w, if app.side_on { 28.0 } else { 32.0 }, false)
                     v.row("add", ui.Box { w: ui.Sizing.Fixed { pt: list_w }, h: ui.Sizing.Fixed { pt: 24.0 }, style: quiet, align: ui.Align.Center, justify: if app.side_on { ui.Justify.Start } else { ui.Justify.Center }, pad: ui.Insets.xy(if app.side_on { 12.0 } else { 0.0 }, 0.0) }) { mut v =>
                         v.on_click(.NewPane)
                         v.text("t", if app.side_on { "+ new shell" } else { "+" }, quiet)
@@ -1133,6 +1212,8 @@ fn draw(app: App, mut v: ui.View<Msg>) {
                 v.col("page", ui.Box { w: ui.Sizing.Fixed { pt: pw }, h: ui.Sizing.Fixed { pt: w.h }, style: sheet }) { mut v =>
                     if over == 5u64 {
                         themes(app, mut v, pw, ph)
+                    } else if over == PAL_MENU {
+                        palette_tab(app, mut v, pw, ph)
                     } else if over == 2u64 {
                         account_tab(app, mut v, pw, ph)
                     } else if over > 0u64 {
@@ -1472,6 +1553,11 @@ fn set_font(mut app: App, pt: f32, sh: ui.Window) needs { ui.WindowHost } {
 /// Returns false when the app must exit.
 fn run_command(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, cmd: Cmd, now: u64, mut actions: Vec<ui.terminal.PaneAction>, mut sh: ui.Window) -> bool needs { Native, ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Fs, std.sys.Process } {
     match cmd {
+        .Palette => {
+            app.menu = if app.menu == PAL_MENU { 0u64 } else { PAL_MENU }
+            app.pal_text = ""
+            app.pal_at = 0u64
+        }
         .NewTab => {
             let id = app.layout.add()
             add_pane(mut app, mut shells, id, app.profile, ".", mut sh)
@@ -1656,11 +1742,25 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
             }
         },
         .Smooth => app.smooth = !app.smooth,
+        .Do(cmd) => return run_command(mut app, mut shells, cmd, now, mut actions, mut sh),
+        .Run(i) => {
+            let list = commands(app, app.pal_text)
+            app.menu = 0u64
+            if i < list.len() {
+                let next = list[i].msg
+                return click(mut app, mut shells, next, now, mut actions, mut sh)
+            }
+        }
         .TabsTop => {
             app.tabs_top = !app.tabs_top
             app.diff = ""
         }
         .Section(n) => app.menu = if app.menu == n { 0u64 } else { n },
+        .ShowSettings => app.menu = 3u64,
+        .ShutSettings => {
+            app.set_open = false
+            app.menu = 0u64
+        }
         .NewPane => return run_command(mut app, mut shells, .NewTab, now, mut actions, mut sh),
         .NextTheme => return run_command(mut app, mut shells, .NextTheme, now, mut actions, mut sh),
         .NextShell => return run_command(mut app, mut shells, .NextShell, now, mut actions, mut sh),
@@ -1819,6 +1919,42 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                 }
                 continue
             }
+            // The palette takes the typed keys, the arrows, Enter and the wheel. Its shortcuts and Esc work as everywhere.
+            if app.menu == PAL_MENU && app.asking == 0u64 && (ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_SCROLL || (ev.kind == ui.engine.EV_KEY && ev.a != ui.engine.HOST_KEY_ESCAPE && command_for(ev.a, ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.current())) is .None)) {
+                let n = commands(app, app.pal_text).len()
+                if ev.kind == ui.engine.EV_TEXT {
+                    // A text event carries the letter in `b`.
+                    let code = if ev.b > 0i32 { ev.b.to_u32() } else { 0u32 }
+                    if code >= 32u32 && code != 127u32 && code < 55296u32 {
+                        std.text.push_char(mut app.pal_text, std.text.Char(code))
+                        app.pal_at = 0u64
+                    }
+                } else if ev.kind == ui.engine.EV_SCROLL {
+                    if ui.terminal.translate_host_event(ev, app.code.metrics, app.code.term.size(), 0.0, 0.0, ui.terminal.InputContext {}, "", mut tracker) is .Some(input) {
+                        match input {
+                            .Scroll { delta_lines, .. } => {
+                                if delta_lines > 0i64 && app.pal_at > 0u64 { app.pal_at -= 1u64 }
+                                if delta_lines < 0i64 && app.pal_at + 1u64 < n { app.pal_at += 1u64 }
+                            }
+                            _ => {}
+                        }
+                    }
+                } else if ev.a == ui.engine.HOST_KEY_UP {
+                    app.pal_at = if app.pal_at > 0u64 { app.pal_at - 1u64 } else if n > 0u64 { n - 1u64 } else { 0u64 }
+                } else if ev.a == ui.engine.HOST_KEY_DOWN {
+                    app.pal_at = if app.pal_at + 1u64 < n { app.pal_at + 1u64 } else { 0u64 }
+                } else if ev.a == ui.engine.HOST_KEY_BACKSPACE || ev.a == 8i32 {
+                    app.pal_text = rubbed(app.pal_text)
+                    app.pal_at = 0u64
+                } else if ev.a == ui.engine.HOST_KEY_ENTER {
+                    if !click(mut app, mut shells, .Run(app.pal_at), t, mut actions, mut sh) {
+                        open = false
+                        break
+                    }
+                }
+                app.dirty = true
+                continue
+            }
             // A key or a click ends the start screen. A key also reaches the shell; a click does not.
             if app.splash && (ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_DOWN) {
                 let passed = (t - start) / 1_000_000u64
@@ -1882,22 +2018,29 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             }
             // A middle click on a tab closes its shell, as in a browser. Side tabs are rows, top tabs are columns.
             if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Middle && app.asking == 0u64 {
-                let cw = app.metrics.cell_w / app.font_pt * 13.0
-                let from = bar_left(app) - strip_w(app, cw)
-                let hit: Option<u64> = if app.tabs_top {
-                    if ptr_y < NAV_H && ptr_x >= from && !app.shell_list { .Some(((ptr_x - from) / top_tab_w(app, cw)).to_u64()) } else { .None }
-                } else if ptr_x < list_px(app) && ptr_y >= NAV_H {
-                    .Some(((ptr_y - NAV_H) / (if app.side_on { 28.0 } else { 32.0 })).to_u64())
-                } else { .None }
-                if hit is .Some(n) {
-                    if n < app.layout.count() {
-                        if !click(mut app, mut shells, Msg.Close(n), t, mut actions, mut sh) {
-                            open = false
-                            break
-                        }
-                        app.dirty = true
-                        continue
+                if tab_at(app, ptr_x, ptr_y) is .Some(n) {
+                    let what = if n < app.layout.count() { Msg.Close(n) } else { Msg.ShutSettings }
+                    if !click(mut app, mut shells, what, t, mut actions, mut sh) {
+                        open = false
+                        break
                     }
+                    app.dirty = true
+                    continue
+                }
+            }
+            // A tab that is held and let go outside of the window moves to a new window.
+            if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Left {
+                app.pull = match tab_at(app, ptr_x, ptr_y) { .Some(n) => n + 1u64, .None => 0u64 }
+            } else if ev.kind == ui.engine.EV_UP && app.pull > 0u64 {
+                let n = app.pull - 1u64
+                app.pull = 0u64
+                if app.asking == 0u64 && (ptr_x < 0.0 || ptr_y < 0.0 || ptr_x >= app.win_w || ptr_y >= app.win_h) {
+                    if !tear_off(mut app, mut shells, n, mut sh) {
+                        open = false
+                        break
+                    }
+                    relayout(mut app, mut shells, t, mut actions, mut sh)
+                    app.dirty = true
                 }
             }
             // A drag of an edge takes the pointer until the button is up.
@@ -2094,6 +2237,7 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                 app.left_ns = after
             }
             shown_menu = app.menu
+            if app.menu == 3u64 { app.set_open = true }
             shown_ask = app.asking
             // A page that goes does not play its way in again.
             app.fx.menu_ns = if app.motion && (app.menu > 0u64 || app.asking > 0u64) { after } else { 0u64 }
@@ -2346,7 +2490,7 @@ fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
     try { std.os.env(name)? } catch { std.NotFound => fallback }
 }
 
-fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool) -> u8 needs { Native, ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Option<str>, torn_shell: u64) -> u8 needs { Native, ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let headless = shot is .Some(_)
     let mode = if headless {
         ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x }
@@ -2446,6 +2590,11 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool) -> u8 needs
         code_w: 0.0,
         drag: 0u64,
         splash: splash,
+        pal_text: "",
+        pal_at: 0u64,
+        set_open: false,
+        pull: 0u64,
+        own_tabs: true,
         splash_ms: 0u64,
         logo_ms: 2000u64,
         fx: Fx.new(),
@@ -2471,7 +2620,14 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool) -> u8 needs
     let shells: Vec<ui.terminal.LocalSession> = Vec.new<ui.terminal.LocalSession>()
     // A start theme on the command line wins over the saved one.
     load(mut app, theme != OPTION_B, sh)
-    restore(mut app, mut shells, mut sh)
+    if torn is .Some(dir) {
+        app.own_tabs = false
+        let settings = torn_shell >= PROFILE_COUNT
+        add_pane(mut app, mut shells, 0u64, if settings { app.profile } else { torn_shell }, if there(dir) { dir.clone() } else { "." }, mut sh)
+        if settings { app.menu = 3u64 }
+    } else {
+        restore(mut app, mut shells, mut sh)
+    }
     let exit: u8 = if app.panes.len() == 0u64 { 1u8 } else {
         pump(mut app, mut shells, mut sh, shot, demo)
         0u8
@@ -2491,7 +2647,15 @@ pub fn main() -> u8 {
         let demo = false
         let show_splash = false
         let theme: u64 = OPTION_B
+        let torn: Option<str> = .None
+        let torn_shell: u64 = 0u64
         for i in 0u64..args.len() {
+            if i + 1u64 < args.len() && args[i] == "--dir" { torn = .Some(args[i + 1u64].clone()) }
+            if i + 1u64 < args.len() && args[i] == "--shell" {
+                for n in 0u64..PROFILE_COUNT + 1u64 {
+                    if args[i + 1u64] == "${n}" { torn_shell = n }
+                }
+            }
             if args[i] == "--demo" { demo = true }
             if args[i] == "--splash" { show_splash = true }
             if i + 1u64 < args.len() && args[i] == "--screenshot" { shot = .Some(args[i + 1u64].clone()) }
@@ -2501,6 +2665,6 @@ pub fn main() -> u8 {
                 }
             }
         }
-        run(shot, demo, theme, show_splash)
+        run(shot, demo, theme, show_splash, torn, torn_shell)
     }
 }

@@ -58,7 +58,7 @@ test "the meter line follows the shell, and a switch walks the tools with number
 
 test "each agent has its own mark, and a plain shell keeps the shell mark" {
     assert tool_icon(1u64, "x") == "✻" && tool_icon(2u64, "x") == "⬡" && tool_icon(3u64, "x") == "✧" && tool_icon(0u64, "x") == "x"
-    assert tool_tag(1u64, 0u64) == "CLDE" && tool_tag(2u64, 0u64) == "CDEX" && tool_tag(3u64, 0u64) == "AGY"
+    assert tool_tag(1u64, 0u64) == "✻" && tool_tag(2u64, 0u64) == "⬡" && tool_tag(3u64, 0u64) == "✧"
     assert tool_tag(0u64, 0u64) == "PWSH" && tool_tag(0u64, 1u64) == "CMD" && tool_tag(0u64, 2u64) == "BASH" && tool_tag(0u64, 3u64) == "WSL"
 }
 

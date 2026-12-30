@@ -1,0 +1,124 @@
+namespace yuukii
+
+// The command palette (Ctrl+Shift+P): every action and setting by name, run from the keyboard.
+
+/// Each word of the query is somewhere in the label, in any case.
+fn matches(label: str, query: str) -> bool {
+    let name = std.text.lower(label)
+    let word = ""
+    for c in std.text.lower(query).chars() {
+        if c == ' ' {
+            if !std.text.contains(name, word) { return false }
+            word = ""
+        } else {
+            std.text.push_char(mut word, c)
+        }
+    }
+    std.text.contains(name, word)
+}
+
+/// The query without its last letter.
+fn rubbed(query: str) -> str {
+    let n: u64 = 0u64
+    for _ in query.chars() { n += 1u64 }
+    let out = ""
+    let i: u64 = 0u64
+    for c in query.chars() {
+        if i + 1u64 < n { std.text.push_char(mut out, c) }
+        i += 1u64
+    }
+    out
+}
+
+struct Act { name: str, keys: str, msg: Msg }
+
+fn act(mut list: Vec<Act>, query: str, name: str, keys: str, msg: Msg) {
+    if matches(name, query) { list.push(Act { name: name.clone(), keys: keys.clone(), msg }) }
+}
+
+/// The commands that fit the query, with what each setting is now.
+fn commands(app: App, query: str) -> Vec<Act> {
+    let l: Vec<Act> = Vec.new<Act>()
+    act(mut l, query, "new shell", "Ctrl+Shift+T", .Do(Cmd.NewTab))
+    act(mut l, query, "split shell", "Ctrl+Shift+D", .Do(Cmd.Split))
+    act(mut l, query, "close shell", "Ctrl+Shift+W", .Do(Cmd.Close))
+    act(mut l, query, "next shell", "Ctrl+Tab", .Do(Cmd.NextTab))
+    act(mut l, query, "new worktree shell", "Ctrl+Shift+N", .Worktree)
+    for i in 0u64..PROFILE_COUNT { act(mut l, query, "open ${profile_name(i)} shell", "", .NewShell(i)) }
+    act(mut l, query, "go to the shell that waits", "", .Waiting)
+    act(mut l, query, "open settings", "", .Section(3u64))
+    act(mut l, query, "open account", "", .Section(2u64))
+    act(mut l, query, "open themes", "", .Themes)
+    act(mut l, query, "next theme", "Ctrl+Shift+E", .NextTheme)
+    act(mut l, query, "open settings file", "", .OpenSettings)
+    act(mut l, query, "prompt theme (oh my posh)", "", .PromptTheme)
+    act(mut l, query, "choose background image", "", .BgPick)
+    if app.bg_path.len() > 0u64 { act(mut l, query, "remove background image", "", .BgClear) }
+    act(mut l, query, "code panel: ${if app.code_open { "open" } else { "closed" }}", "Ctrl+Shift+G", .CodePanel)
+    act(mut l, query, "sidebar: ${if app.side_on { "open" } else { "folded" }}", "Ctrl+Shift+B", .Sidebar)
+    act(mut l, query, "new shells: ${profile_name(app.profile)}", "Ctrl+Shift+S", .NextShell)
+    act(mut l, query, "tabs: ${if app.tabs_top { "on top" } else { "on the side" }}", "", .TabsTop)
+    act(mut l, query, "cursor: ${if app.cursor == 1u64 { "bar" } else if app.cursor == 2u64 { "underline" } else { "block" }}", "", .Cursor)
+    act(mut l, query, "zoom in", "Ctrl+=", .ZoomIn)
+    act(mut l, query, "zoom out", "Ctrl+-", .ZoomOut)
+    act(mut l, query, "zoom reset", "Ctrl+0", .ZoomReset)
+    act(mut l, query, "animations: ${onoff(app.motion)}", "Ctrl+Shift+M", .Motion)
+    act(mut l, query, "smooth scroll: ${onoff(app.smooth)}", "", .Smooth)
+    act(mut l, query, "notifications: ${onoff(app.notify)}", "", .Notify)
+    act(mut l, query, "panel opens itself: ${onoff(app.auto_panel)}", "", .PanelAuto)
+    act(mut l, query, "fast fetch: ${onoff(app.fetch)}", "", .Fetch)
+    act(mut l, query, "show limits and context: ${onoff((app.ui_flags & UI_LIMIT) != 0u64)}", "", .UiToggle(UI_LIMIT))
+    act(mut l, query, "show cpu and ram: ${onoff((app.ui_flags & UI_USAGE) != 0u64)}", "", .UiToggle(UI_USAGE))
+    act(mut l, query, "show time and date: ${onoff((app.ui_flags & UI_CLOCK) != 0u64)}", "", .UiToggle(UI_CLOCK))
+    act(mut l, query, "show file name: ${onoff((app.ui_flags & UI_FILE) != 0u64)}", "", .UiToggle(UI_FILE))
+    act(mut l, query, "show lines +/-: ${onoff((app.ui_flags & UI_LINES) != 0u64)}", "", .UiToggle(UI_LINES))
+    act(mut l, query, "effect cursor trail: ${onoff((app.effects & FX_TRAIL) != 0u64)}", "", .Effect(FX_TRAIL))
+    act(mut l, query, "effect soft blink: ${onoff((app.effects & FX_BLINK) != 0u64)}", "", .Effect(FX_BLINK))
+    act(mut l, query, "effect bell and success: ${onoff((app.effects & FX_SWEEP) != 0u64)}", "", .Effect(FX_SWEEP))
+    act(mut l, query, "effect dim side cells: ${onoff((app.effects & FX_DIM) != 0u64)}", "", .Effect(FX_DIM))
+    act(mut l, query, "effect spotlight: ${onoff((app.effects & FX_SPOT) != 0u64)}", "", .Effect(FX_SPOT))
+    act(mut l, query, "effect old screen: ${onoff((app.effects & FX_CRT) != 0u64)}", "", .Effect(FX_CRT))
+    for i in 0u64..FONT_COUNT { act(mut l, query, "font: ${font_label(i)}", "", .FontPick(i)) }
+    l
+}
+
+const PAL_MENU: u64 = 8u64
+
+/// The palette page. The rows around the chosen one show; the arrows, the wheel and the mouse move through them.
+fn palette_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let p = palette(app.theme)
+    let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
+    let open = entered(app.fx, 0u64)
+    let page = v.style(ui.Style { opacity: open, bg: .Some(ink(p.bg)), color: .Some(ink(p.text)), font: mono, clip_children: true })
+    let card = v.style(ui.Style { bg: .Some(ink(p.surface)), border: .Some(ink(p.accent)), border_w: 1.0, color: .Some(ink(p.text)), font: mono, clip_children: true })
+    let head = v.style(ui.Style { color: .Some(ink(p.accent)), font: mono })
+    let muted = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono })
+    let line = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(mix(p.surface, p.text, 10u32))), color: .Some(ink(p.text)), font: mono, clip_children: true })
+    let chosen = v.style(ui.Style { bg: .Some(ink(p.accent)), color: .Some(ink(p.bg)), font: mono, clip_children: true })
+    let list = commands(app, app.pal_text)
+    let card_w = clamp_to(w - 48.0, 240.0, 560.0)
+    let room = ((h - 130.0) / 24.0).to_u64()
+    let rows = if room < 3u64 { 3u64 } else if room > 14u64 { 14u64 } else { room }
+    let top = if app.pal_at >= rows { app.pal_at - rows + 1u64 } else { 0u64 }
+    v.col("palette", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: page, align: ui.Align.Center, pad: ui.Insets.xy(0.0, 24.0) }) { mut v =>
+        v.col("pal_card", ui.Box { w: ui.Sizing.Fixed { pt: card_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+            v.text("title", "  commands", head)
+            let typed = if app.pal_text.len() > 0u64 { "  > ${app.pal_text}_" } else { "  > _  type to search, Enter runs, Esc closes" }
+            v.row("query:${typed}", ui.Box { w: ui.Sizing.Fixed { pt: card_w - 16.0 }, h: ui.Sizing.Fixed { pt: 28.0 }, align: ui.Align.Center }) { mut v =>
+                v.text("t", typed, if app.pal_text.len() > 0u64 { card } else { muted })
+            }
+            if list.len() == 0u64 { v.text("none", "  no command matches", muted) }
+            for n in 0u64..rows {
+                let i = top + n
+                if i >= list.len() { break }
+                let st = if i == app.pal_at { chosen } else { line }
+                // The key holds the text: the engine keeps the first width of a key.
+                v.row("c${i}:${list[i].name}", ui.Box { w: ui.Sizing.Fixed { pt: card_w - 16.0 }, h: ui.Sizing.Fixed { pt: 24.0 }, style: st, align: ui.Align.Center, pad: ui.Insets.xy(10.0, 0.0), justify: ui.Justify.SpaceBetween }) { mut v =>
+                    v.on_click(.Run(i))
+                    v.text("n", list[i].name, st)
+                    v.text("k", list[i].keys, st)
+                }
+            }
+        }
+    }
+}

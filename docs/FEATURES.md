@@ -70,6 +70,10 @@ State on 2026-12-30. "Done" means built. "Tested" says if it was checked in a re
 | Tabs on the side or on top (`settings > tabs`); `account` and `settings` at the bottom right; solid bottom line for a notice; `Files` list removed | user | done | live window pictures, 53 tests |
 | Every setting by name in `settings.json`, taken while Yuukii runs; notifications stay 10 s | user | done | live file edit, 53 tests |
 | Smooth wheel scroll (`smooth_scroll`); drawing checked on the GPU (Direct3D) | user | done | picture during a scroll, 54 tests |
+| Command palette (Ctrl+Shift+P): every action and setting by name | user | done | pictures; shortcut by unit test |
+| Settings opens in its own tab | user | done | pictures |
+| Drag a tab out of the window to open a new window (a running program stays) | user | done | posted mouse messages, 2 windows |
+| State shapes, 24 pt close targets, AI icon tabs, `new:` shell button, settings cards | design review | done | pictures |
 | Context of the conversation in percent with green, yellow and red (replaces the token totals) | user | done | `ctx 0%` with a live Claude Code; 56 tests |
 | Loader mark keeps its shape with any font; splash mark and name are one centred group | user | done | pictures |
 | The line above a shell shows the chat topic, and only for an AI; tab names are not cut | user | done | pictures of a plain shell and of Claude Code, 56 tests |

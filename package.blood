@@ -4,7 +4,7 @@ Package {
     src: "."
     entry: "yuukii.main"
     ffi: Ffi {
-        symbols: ["yk_attach", "yk_window", "yk_drop", "yk_clip", "yk_shaders", "yk_image", "yk_frame_at", "yk_frame", "yk_pick"]
+        symbols: ["yk_attach", "yk_window", "yk_drop", "yk_clip", "yk_shaders", "yk_image", "yk_frame_at", "yk_frame", "yk_pick", "yk_new"]
         windows: Link {
             c_sources: ["native/win.c"]
             libs: ["comctl32", "shell32", "gdiplus", "comdlg32"]

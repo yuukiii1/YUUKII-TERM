@@ -17,6 +17,7 @@ YOU NEED
   files), Claude Code, Codex or agy (the agent features), fastfetch (settings > fast fetch).
 
 KEYS
+Ctrl+Shift+P  command palette (every action and setting)
 Ctrl+Shift+T  new shell          Ctrl+Shift+D  split
 Ctrl+Shift+W  close shell        Ctrl+Shift+S  change shell type
 Ctrl+Shift+U  settings           Ctrl+Shift+E  next theme

@@ -55,3 +55,7 @@ test "ctrl z undoes without taking plain z or ctrl shift z" {
     assert on_windows(122i32, 0u32) == .None
     assert on_windows(122i32, WIN_CTRL | WIN_SHIFT) == .None
 }
+
+test "Ctrl+Shift+P opens the command palette" {
+    assert command_for(80i32, vt.KeyMods { ctrl: true, shift: true }) == .Some(Cmd.Palette)
+}

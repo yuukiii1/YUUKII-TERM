@@ -11,6 +11,7 @@ extern service Native {
     fn yk_frame_at(ms: u64) -> u32 = "yk_frame_at"
     fn yk_frame(i: u32, mut out: [u8]) -> u32 = "yk_frame"
     fn yk_pick(host: u64, mut out: [u8]) -> u64 = "yk_pick"
+    fn yk_new(dir: [u8], shell: u32) -> u32 = "yk_new"
 }
 
 /// The picture file that the user picks in the Windows dialog. Empty when the dialog is closed.

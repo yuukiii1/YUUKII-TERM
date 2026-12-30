@@ -44,7 +44,10 @@ static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id
         SetForegroundWindow(h);
         return 0;
     }
+    // While the button is down the window keeps the mouse, so that a tab let go outside of it is seen.
+    if (msg == WM_LBUTTONDOWN) SetCapture(h);
     LRESULT r = DefSubclassProc(h, msg, wp, lp);
+    if (msg == WM_LBUTTONUP && GetCapture() == h) ReleaseCapture();
     if (msg == WM_NCHITTEST && (r == HTCAPTION || r == HTMINBUTTON || r == HTMAXBUTTON || r == HTCLOSE)) {
         POINT p = { (short)LOWORD(lp), (short)HIWORD(lp) };
         RECT c;
@@ -79,6 +82,23 @@ uint32_t yk_window(uint64_t host, uint32_t cmd) {
     if (!h) return 0;
     if (cmd == 2) PostMessageW(h, WM_CLOSE, 0, 0);
     else PostMessageW(h, WM_SYSCOMMAND, cmd == 0 ? SC_MINIMIZE : IsZoomed(h) ? SC_RESTORE : SC_MAXIMIZE, 0);
+    return 1;
+}
+
+// One more Yuukii window with one shell of type `shell` in `dir`. No command line shell reads the folder name.
+uint32_t yk_new(const uint8_t *dir, size_t len, uint32_t shell) {
+    wchar_t exe[1024], wdir[1024], line[2200];
+    int n = len ? MultiByteToWideChar(CP_UTF8, 0, (const char *)dir, (int)len, wdir, 1022) : 0;
+    if (!GetModuleFileNameW(NULL, exe, 1024)) return 0;
+    // A backslash before the closing quote would escape it.
+    if (n > 0 && wdir[n - 1] == L'\\') wdir[n++] = L'\\';
+    wdir[n] = 0;
+    swprintf(line, 2200, L"\"%ls\" --shell %u --dir \"%ls\"", exe, shell, wdir);
+    STARTUPINFOW si = { sizeof si };
+    PROCESS_INFORMATION pi;
+    if (!CreateProcessW(exe, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) return 0;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
     return 1;
 }
 

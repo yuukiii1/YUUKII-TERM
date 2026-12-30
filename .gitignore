@@ -9,3 +9,10 @@
 *.png
 !docs/brand/*.png
 dist/
+!docs/shots/*.png
+# made by site/build.py
+site/docs.html
+site/mark.svg
+site/*.png
+site/*.zip
+.vercel/

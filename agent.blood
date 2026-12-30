@@ -210,9 +210,7 @@ fn tool_icon(tool: u64, shell: str) -> str { if tool == 1u64 { "✻" } else if t
 
 /// Short uppercase abbreviation for the left sidebar: agent tool, or shell profile when none runs.
 fn tool_tag(tool: u64, profile: u64) -> str {
-    if tool == 1u64 { return "CLDE" }
-    if tool == 2u64 { return "CDEX" }
-    if tool == 3u64 { return "AGY" }
+    if tool > 0u64 { return tool_icon(tool, "") }
     let p = profile % PROFILE_COUNT
     if p == 0u64 { "PWSH" } else if p == 1u64 { "CMD" } else if p == 2u64 { "BASH" } else { "WSL" }
 }

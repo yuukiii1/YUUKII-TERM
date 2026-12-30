@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>yuukii — a terminal for AI agents</title>
+<meta name="description" content="A Windows terminal for AI agents. See what each agent changes, and when an agent waits.">
+<meta property="og:title" content="yuukii — a terminal for AI agents">
+<meta property="og:image" content="social.png">
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="term">
+<header class="bar">
+  <a class="name" href="./">yuukii</a>
+  <span>a terminal for AI agents</span>
+  <span class="end"><a href="yuukii-win64.zip" download>download</a><a href="docs.html">guide</a></span>
+</header>
+<main id="screen" aria-label="yuukii" tabindex="0"><div id="out" role="log" aria-label="Terminal output"></div></main>
+<noscript><p style="padding:16px">yuukii is a Windows terminal for AI agents. <a href="yuukii-win64.zip">Download it</a> or <a href="docs.html">read the guide</a>.</p></noscript>
+<form id="form" autocomplete="off">
+  <label><span>@ visitor&gt;</span><input id="in" aria-label="Command" spellcheck="false" autocapitalize="off" enterkeyhint="go"></label>
+  <div class="chips" id="chips" aria-label="Commands"></div>
+</form>
+<script>
+const REPO = 'https://github.com/yuukiii1/YUUKII-TERM';
+const screen = document.getElementById('screen');
+const input = document.getElementById('in');
+const out = document.getElementById('out');
+const shot = (file, alt) => `<img src="${file}" alt="${alt}">`;
+
+// Each command: what `-help` says about it, and what it prints.
+const commands = {
+  '-help': ['show all commands', () => '<div class="cmds">' + Object.entries(commands)
+    .map(([name, c]) => `<button type="button" data-run="${name}">${name}</button><span>${c[0]}</span>`).join('') +
+    '</div><p class="muted">Type a command and press Enter, or select one.</p>'],
+  'download': ['get yuukii for Windows', () => {
+    const a = document.createElement('a'); a.href = 'yuukii-win64.zip'; a.download = ''; a.click();
+    return 'Your download starts. If it does not, <a href="yuukii-win64.zip" download>select this link</a>.' +
+      '<p>1. Unzip the folder.<br>2. Run <code>yuukii.exe</code>.<br>3. Windows can warn you, because the app is not signed. Select <b>More info</b>, then <b>Run anyway</b>.</p>' +
+      '<p class="muted">Windows 10 (1809 or later) or Windows 11, 64 bit. About 2 MB.</p>';
+  }],
+  'repo': ['open the code on GitHub', () => {
+    window.open(REPO, '_blank', 'noopener');
+    return `GitHub opens in a new tab: <a href="${REPO}" target="_blank" rel="noopener">${REPO}</a>`;
+  }],
+  'features': ['what yuukii does', () => '<p><code>■ ◆ ▲</code> each tab shows fine, waits for you, or failed.</p>' +
+    '<p><code>diff</code> the changes of the newest changed file, as the agent writes them.</p>' +
+    '<p><code>5h week ctx</code> AI limits, reset times and how full the conversation is.</p>' +
+    '<p><code>worktree</code> one for each agent, so two agents do not collide.</p>' +
+    '<p><code>drag</code> a tab out of the window to get a new window.</p>' +
+    '<p><code>themes</code> 40 and more, background pictures and GIFs, cursor trail, smooth scroll.</p>' +
+    shot('main.png', 'Two shells and the diff panel in yuukii')],
+  'keys': ['the main keyboard shortcuts', () => '<pre>Ctrl+Shift+P   command palette\nCtrl+Shift+T   new shell\nCtrl+Shift+D   split\nCtrl+Shift+W   close shell\nCtrl+Shift+N   new worktree shell\nCtrl+Shift+G   diff panel\nCtrl+Shift+E   next theme\nCtrl+Tab       next shell\nCtrl+= Ctrl+-  zoom</pre><p>All keys are in the <a href="docs.html#keys">guide</a>.</p>'],
+  'palette': ['see the command palette', () => 'Press <code>Ctrl+Shift+P</code> in the app.' + shot('palette.png', 'The command palette of yuukii')],
+  'settings': ['see the settings', () => 'Each choice is also in <code>settings.json</code>.' + shot('settings.png', 'The settings tab of yuukii')],
+  'docs': ['read the guide', () => { location.href = 'docs.html'; return 'The guide opens.'; }],
+  'about': ['the name and the idea', () => '<img class="mark" src="mark.svg" alt="The mark of snow in square dots"><p>snow settles. the work stays.</p><p class="muted">Many agents move at once. The window stays quiet, and the changes settle where you can read them.</p>'],
+  'clear': ['clear the screen', () => ''],
+};
+const alias = { '--help': '-help', help: '-help', '-h': '-help', '?': '-help', github: 'repo', ls: '-help' };
+
+const past = [];
+let at = 0;
+function run(text) {
+  const typed = text.trim();
+  if (!typed) return;
+  past.push(typed); at = past.length;
+  const low = typed.toLowerCase();
+  const name = Object.hasOwn(alias, low) ? alias[low] : low;
+  if (name === 'clear') { out.replaceChildren(); return; }
+  const entry = document.createElement('div');
+  entry.className = 'entry';
+  const asked = document.createElement('div');
+  asked.className = 'asked';
+  asked.textContent = typed;            // never as HTML: this is what the visitor typed
+  const answer = document.createElement('div');
+  if (Object.hasOwn(commands, name)) answer.innerHTML = commands[name][1]();
+  else { answer.className = 'bad'; answer.textContent = `${typed}: no such command. Type -help.`; }
+  entry.append(asked, answer);
+  out.append(entry);
+  entry.scrollIntoView({ block: 'start' });
+}
+
+document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); run(input.value); input.value = ''; });
+document.addEventListener('click', e => { const b = e.target.closest('[data-run]'); if (b) run(b.dataset.run); });
+document.getElementById('chips').innerHTML = ['-help', 'download', 'repo', 'features', 'keys', 'docs']
+  .map(n => `<button type="button" data-run="${n}">${n}</button>`).join('');
+input.addEventListener('keydown', e => {
+  if (e.key === 'ArrowUp' && at > 0) { input.value = past[--at]; e.preventDefault(); }
+  else if (e.key === 'ArrowDown' && at < past.length) { input.value = past[++at] || ''; e.preventDefault(); }
+  else if (e.key === 'Tab' && input.value) {
+    const hit = Object.keys(commands).filter(n => n.startsWith(input.value.toLowerCase()));
+    if (hit.length === 1 && hit[0] !== input.value) { input.value = hit[0]; e.preventDefault(); }
+  }
+});
+
+// The first command types itself. A visitor who starts to type keeps the prompt.
+function start() { input.value = ''; run('-help'); screen.scrollTop = 0; }
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) start();
+else {
+  let n = 0;
+  const timer = setInterval(() => {
+    input.value = '-help'.slice(0, ++n);
+    if (n === 5) { clearInterval(timer); setTimeout(() => { if (input.value === '-help') start(); }, 350); }
+  }, 90);
+  input.addEventListener('keydown', () => { clearInterval(timer); if (!past.length) input.value = ''; }, { once: true });
+}
+if (matchMedia('(pointer: fine)').matches) input.focus();
+</script>
+</body>
+</html>
