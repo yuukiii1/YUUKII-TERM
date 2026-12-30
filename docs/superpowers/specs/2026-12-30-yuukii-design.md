@@ -1,6 +1,6 @@
 # Yuukii: design
 
-Date: 2026-12-30. Status: waiting for approval.
+Date: 2026-12-30. Status: approved 2026-12-30.
 
 ## Intent
 Yuukii is a terminal for people who work with AI agents. The user sees what the agent does without a search: the file, the changed lines, the cost and the state. It must look good and stay fast.

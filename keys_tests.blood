@@ -1,0 +1,30 @@
+namespace yuukii
+
+// Raw host bits as the Windows window code sends them: Ctrl is bit 0, Shift is bit 1.
+const WIN_CTRL: u32 = 1u32
+const WIN_SHIFT: u32 = 2u32
+
+fn on_windows(code: i32, bits: u32) -> Option<Cmd> {
+    command_for(code, ui.terminal.mods_from_host_for(bits, ui.terminal.HostPlatform.Other))
+}
+
+test "ctrl shift letters are app commands in both letter cases" {
+    let cs = WIN_CTRL | WIN_SHIFT
+    assert on_windows(116i32, cs) == .Some(Cmd.NewTab)
+    assert on_windows(84i32, cs) == .Some(Cmd.NewTab)
+    assert on_windows(100i32, cs) == .Some(Cmd.Split)
+    assert on_windows(119i32, cs) == .Some(Cmd.Close)
+    assert on_windows(101i32, cs) == .Some(Cmd.NextTheme)
+}
+
+test "ctrl tab and ctrl shift arrows move between tabs and panes" {
+    assert on_windows(ui.engine.HOST_KEY_TAB, WIN_CTRL) == .Some(Cmd.NextTab)
+    assert on_windows(ui.engine.HOST_KEY_LEFT, WIN_CTRL | WIN_SHIFT) == .Some(Cmd.FocusLeft)
+    assert on_windows(ui.engine.HOST_KEY_RIGHT, WIN_CTRL | WIN_SHIFT) == .Some(Cmd.FocusRight)
+}
+
+test "keys for the shell are not taken" {
+    assert on_windows(116i32, 0u32) == .None
+    assert on_windows(100i32, WIN_CTRL) == .None
+    assert on_windows(99i32, WIN_CTRL | WIN_SHIFT) == .None
+}

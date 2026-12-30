@@ -1,0 +1,50 @@
+namespace yuukii
+
+test "new tab and split give new ids and move focus to them" {
+    let l = Layout.new()
+    assert l.focused() == 0u64
+    let a = l.split()
+    assert a == 1u64 && l.focused() == 1u64 && l.pane_count() == 2u64
+    let b = l.new_tab()
+    assert b == 2u64 && l.tab_count() == 2u64 && l.pane_count() == 1u64 && l.focused() == 2u64
+}
+
+test "close keeps a valid focus and reports the last pane" {
+    let l = Layout.new()
+    let _ = l.split()
+    assert l.close(1u64)
+    assert l.focused() == 0u64 && l.pane_count() == 1u64
+    let b = l.new_tab()
+    assert l.close(b)
+    assert l.tab_count() == 1u64 && l.focused() == 0u64
+    assert !l.close(0u64)
+}
+
+test "closing a pane in a hidden tab keeps the visible tab" {
+    let l = Layout.new()
+    let b = l.new_tab()
+    assert l.close(0u64)
+    assert l.tab_count() == 1u64 && l.focused() == b
+}
+
+test "focus and tab changes wrap" {
+    let l = Layout.new()
+    let a = l.split()
+    l.move_focus(true)
+    assert l.focused() == 0u64
+    l.move_focus(false)
+    assert l.focused() == a
+    let b = l.new_tab()
+    l.next_tab()
+    assert l.focused() == a
+    l.next_tab()
+    assert l.focused() == b
+}
+
+test "panes fill the window between the bars without overlap" {
+    let left = pane_rect(0u64, 2u64, 901.0, 600.0)
+    let right = pane_rect(1u64, 2u64, 901.0, 600.0)
+    assert left.x == 0.0 && left.y == TAB_BAR_H
+    assert left.w == 450.0 && right.x == 451.0 && right.w == 450.0
+    assert left.h == 600.0 - TAB_BAR_H - STATUS_H
+}

@@ -1,0 +1,16 @@
+namespace yuukii
+
+test "every theme text color has 4.5 contrast on background and surface" {
+    for i in 0u64..THEME_COUNT {
+        let p = palette(i)
+        let inks = [p.text, p.muted, p.accent, p.added, p.removed, p.warning]
+        for k in 0u64..6u64 {
+            assert contrast(inks[k], p.bg) >= 4.5
+            assert contrast(inks[k], p.surface) >= 4.5
+        }
+    }
+}
+
+test "theme index wraps" {
+    assert palette(THEME_COUNT).name == palette(0u64).name
+}

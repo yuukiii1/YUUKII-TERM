@@ -1,116 +1,429 @@
 namespace yuukii
 
 const FONT_PT: f32 = 14.0
+const WIN_W: f32 = 1000.0
+const WIN_H: f32 = 620.0
 
-struct App { pane: ui.terminal.PaneState }
+struct Pane { id: u64, state: ui.terminal.PaneState }
 
-fn draw(app: App, mut v: ui.View<u8>) {
-    v.stack("root", ui.Box.fill()) { mut v => ui.terminal.view_pane(app.pane, mut v) }
+/// The draw model. The shell sessions are linear, so `draw` cannot hold them: they sit in a separate list at the same index as `panes`.
+struct App {
+    panes: Vec<Pane>,
+    layout: Layout,
+    metrics: ui.terminal.CellMetrics,
+    theme: u64,
+    face: u8,
+    win_w: f32,
+    win_h: f32,
+    dirty: bool,
+    notice: str,
 }
 
-fn metrics_for(sh: ui.Window) -> ui.terminal.CellMetrics needs { ui.WindowHost } {
-    let cell_w = sh.measure_text("MMMMMMMMMM", FONT_PT, ui.FACE_MONO, "") / 10.0
+fn ink(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+fn vt_rgb(rgb: u32) -> vt.Rgb {
+    vt.Rgb { r: ((rgb >> 16u32) & 0xFFu32).to_u8(), g: ((rgb >> 8u32) & 0xFFu32).to_u8(), b: (rgb & 0xFFu32).to_u8() }
+}
+
+fn apply_theme(mut state: ui.terminal.PaneState, index: u64) {
+    let p = palette(index)
+    let t = if p.light { ui.terminal.Theme.light() } else { ui.terminal.Theme.dark() }
+    t.fg = vt_rgb(p.text)
+    t.bg = vt_rgb(p.bg)
+    t.cursor = vt_rgb(p.accent)
+    t.cursor_text = vt_rgb(p.bg)
+    t.link_color = vt_rgb(p.accent)
+    t.ansi[1u64] = vt_rgb(p.removed)
+    t.ansi[2u64] = vt_rgb(p.added)
+    t.ansi[3u64] = vt_rgb(p.warning)
+    t.ansi[4u64] = vt_rgb(p.accent)
+    let kind = if p.light { ui.terminal.ThemeKind.Light } else { ui.terminal.ThemeKind.Dark }
+    state.set_custom_theme(move t, kind)
+    // Programs pick their own text colors. On a light background, lift the pale ones to a readable contrast.
+    state.min_contrast = if p.light { 4.5 } else { 1.0 }
+}
+
+fn find(app: App, id: u64) -> Option<u64> {
+    for i in 0u64..app.panes.len() {
+        if app.panes[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+fn draw(app: App, mut v: ui.View<u8>) {
+    let p = palette(app.theme)
+    let page = v.style(ui.Style { bg: .Some(ink(p.bg)) })
+    let bar = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.muted)) })
+    let tab_on = v.style(ui.Style { bg: .Some(ink(p.bg)), color: .Some(ink(p.accent)) })
+    let tab_off = v.style(ui.Style { color: .Some(ink(p.muted)) })
+    let ring = v.style(ui.Style { border: .Some(ink(p.accent)), border_w: 1.0, clip_children: true })
+    let plain = v.style(ui.Style { border: .Some(ink(p.surface)), border_w: 1.0, clip_children: true })
+    let pane_h = app.win_h - TAB_BAR_H - STATUS_H
+
+    v.col("root", ui.Box.fill().with_style(page)) { mut v =>
+        v.row("tabs", ui.Box { h: ui.Sizing.Fixed { pt: TAB_BAR_H }, style: bar }) { mut v =>
+            for t in 0u64..app.layout.tab_count() {
+                let st = if t == app.layout.active { tab_on } else { tab_off }
+                let mark = if t == app.layout.active { "●" } else { "○" }
+                v.col("tab${t}", ui.Box { w: ui.Sizing.Fixed { pt: TAB_W }, h: ui.Sizing.Fixed { pt: TAB_BAR_H }, style: st, pad: ui.Insets.xy(14.0, 8.0) }) { mut v =>
+                    v.text("label", "${mark} shell ${t + 1u64}", st)
+                }
+            }
+        }
+        v.row("panes", ui.Box { h: ui.Sizing.Fixed { pt: pane_h }, gap: PANE_GAP }) { mut v =>
+            let n = app.layout.pane_count()
+            for i in 0u64..n {
+                let id = app.layout.visible(i)
+                let r = pane_rect(i, n, app.win_w, app.win_h)
+                let edge = if n > 1u64 && id == app.layout.focused() { ring } else { plain }
+                if find(app, id) is .Some(k) {
+                    v.col("pane${id}", ui.Box { w: ui.Sizing.Fixed { pt: r.w }, h: ui.Sizing.Fixed { pt: r.h }, style: edge }) { mut v =>
+                        ui.terminal.view_pane(app.panes[k].state, mut v)
+                    }
+                }
+            }
+        }
+        v.row("status", ui.Box { h: ui.Sizing.Fixed { pt: STATUS_H }, style: bar, pad: ui.Insets.xy(12.0, 4.0) }) { mut v =>
+            let hint = "Ctrl+Shift+ T tab  D split  W close  E theme    Ctrl+Tab next"
+            v.text("status_text", "yuukii  ${p.name}  ${app.notice}    ${hint}", bar)
+        }
+    }
+}
+
+/// A Nerd Font shows the icons that many prompts use. Falls back to the default mono face.
+fn bind_font(mut sh: ui.Window) -> u8 needs { ui.WindowHost } {
+    if sh.font(ui.FACE_USER, "CaskaydiaCove NFM", 0) { return ui.FACE_USER }
+    if sh.font(ui.FACE_USER, "CaskaydiaMono NFM", 0) { return ui.FACE_USER }
+    ui.FACE_MONO
+}
+
+fn metrics_for(sh: ui.Window, face: u8, headless: bool) -> ui.terminal.CellMetrics needs { ui.WindowHost } {
+    let cell_w = sh.measure_text("MMMMMMMMMM", FONT_PT, face, "") / 10.0
     let cell_h: f32 = 18.0
     let ascent: f32 = 13.0
     let descent: f32 = 4.0
-    if sh.font_metrics(FONT_PT, ui.FACE_MONO) is .Some(fm) {
+    if sh.font_metrics(FONT_PT, face) is .Some(fm) {
         cell_h = fm.line_h() * 1.12
         ascent = fm.ascent
         descent = fm.descent
     }
-    ui.terminal.CellMetrics { cell_w, cell_h, ascent, descent, pad_x: 8.0, pad_y: 6.0, scale_factor: 1.0 }
+    let scale_factor: f32 = if headless { 2.0 } else {
+        match sh.window_display() {
+            .Some(d) => if d.scale > 0.0 { d.scale } else { 1.0 },
+            .None => 1.0,
+        }
+    }
+    ui.terminal.CellMetrics { cell_w, cell_h, ascent, descent, pad_x: 8.0, pad_y: 6.0, scale_factor }
 }
 
-fn pump(mut app: App, mut session: ui.terminal.LocalSession, mut sh: ui.Window, shot: Option<str>) needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Clock } fails { std.sys.IoError } {
-    let scene = ui.Scene.open<u8>(512u64, 900.0, 560.0)
+/// Starts a shell for pane `id`. PowerShell 7 first, then Windows PowerShell.
+fn start_pane(app: App, id: u64, mut shells: Vec<ui.terminal.LocalSession>) -> Option<Pane> needs { pty.PtySys, std.os.Libc } {
+    let r = pane_rect(0u64, app.layout.pane_count(), app.win_w, app.win_h)
+    let size = app.metrics.grid_for(r.w, r.h)
+    let programs = ["pwsh.exe", "powershell.exe"]
+    for i in 0u64..2u64 {
+        try {
+            let session = ui.terminal.LocalSession.spawn(programs[i], ["-NoLogo"], ".", size)?
+            let state = ui.terminal.PaneState.new(size.rows, size.cols, ui.terminal.ThemeKind.Dark)
+            state.set_metrics(app.metrics, FONT_PT)
+            state.mono_face = app.face
+            apply_theme(mut state, app.theme)
+            shells.push(move session)
+            return .Some(Pane { id, state: move state })
+        } catch {
+            std.sys.IoError { .. } => {}
+        }
+    }
+    .None
+}
+
+/// Gives each visible pane its rectangle and the focus flag.
+fn relayout(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, now: u64, mut actions: Vec<ui.terminal.PaneAction>, mut sh: ui.Window) needs { ui.WindowHost, pty.PtySys, std.os.Libc } {
+    let n = app.layout.pane_count()
+    for i in 0u64..n {
+        let id = app.layout.visible(i)
+        let r = pane_rect(i, n, app.win_w, app.win_h)
+        if find(app, id) is .Some(k) {
+            app.panes[k].state.handle_input(.Resize { width_pt: r.w, height_pt: r.h }, now, mut actions)
+            app.panes[k].state.handle_input(.Focus(id == app.layout.focused()), now, mut actions)
+            flush(mut app, mut shells, k, now, mut actions, mut sh)
+        }
+    }
+    app.dirty = true
+}
+
+/// Performs the side effects that pane `k` asked for.
+fn flush(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, k: u64, now: u64, mut actions: Vec<ui.terminal.PaneAction>, mut sh: ui.Window) needs { ui.WindowHost, pty.PtySys, std.os.Libc } {
+    let paste = false
+    loop {
+        for a in actions {
+            match a {
+                .SendBytes(b) => try { let _ = shells[k].send(b.view_of())? } catch { std.sys.IoError { .. } => {} },
+                .ResizePty { size, pixels } => try { shells[k].resize(size, pixels)? } catch { std.sys.IoError { .. } => {} },
+                .CopyText(t) => { let _ = sh.clipboard_write(t) }
+                .RequestPaste => paste = true,
+                _ => {}
+            }
+        }
+        actions.clear()
+        if !paste { break }
+        paste = false
+        if sh.clipboard_read() is .Some(text) {
+            app.panes[k].state.handle_input(.Paste(text), now, mut actions)
+        }
+    }
+}
+
+fn close_pane(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, id: u64, mut sh: ui.Window) -> bool needs { ui.WindowHost, pty.PtySys, std.os.Libc } {
+    if !app.layout.close(id) { return false }
+    if find(app, id) is .Some(k) {
+        try {
+            let gone = app.panes.remove(k)?
+            gone.state.release_gpu_media(mut sh)
+            let session = shells.remove(k)?
+            let _ = session.kill_and_close()
+        } catch {
+            std.NotFound => {}
+        }
+    }
+    true
+}
+
+/// Adds the pane that a split or a new tab needs. Takes the layout change back when the shell fails.
+fn add_pane(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, id: u64, mut sh: ui.Window) needs { ui.WindowHost, pty.PtySys, std.os.Libc } {
+    match move start_pane(app, id, mut shells) {
+        .Some(p) => app.panes.push(move p),
+        .None => {
+            app.notice = "could not start a shell"
+            let _ = app.layout.close(id)
+        }
+    }
+}
+
+/// Returns false when the app must exit.
+fn run_command(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, cmd: Cmd, now: u64, mut actions: Vec<ui.terminal.PaneAction>, mut sh: ui.Window) -> bool needs { ui.WindowHost, pty.PtySys, std.os.Libc } {
+    match cmd {
+        .NewTab => {
+            let id = app.layout.new_tab()
+            add_pane(mut app, mut shells, id, mut sh)
+        }
+        .Split => {
+            let id = app.layout.split()
+            add_pane(mut app, mut shells, id, mut sh)
+        }
+        .Close => if !close_pane(mut app, mut shells, app.layout.focused(), mut sh) { return false },
+        .NextTab => app.layout.next_tab(),
+        .FocusLeft => app.layout.move_focus(false),
+        .FocusRight => app.layout.move_focus(true),
+        .NextTheme => {
+            app.theme = (app.theme + 1u64) % THEME_COUNT
+            for k in 0u64..app.panes.len() { apply_theme(mut app.panes[k].state, app.theme) }
+        }
+    }
+    relayout(mut app, mut shells, now, mut actions, mut sh)
+    true
+}
+
+fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Window, shot: Option<str>, demo: bool) needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Clock } {
+    let scene = ui.Scene.open<u8>(1024u64, WIN_W, WIN_H)
     let actions: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
     let rx = std.bytes.Bytes.with_capacity(65536u64)
     let tracker = ui.terminal.InputTracker.new()
     let events = std.buf.filled<ui.engine.HostEvent>(64u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
     let ptr_x: f32 = 0.0
     let ptr_y: f32 = 0.0
-    let open = true
     let start = std.sys.Clock.now()
+    let last_output = start
+    let demo_step: u64 = 0u64
+    let open = true
+    relayout(mut app, mut shells, start, mut actions, mut sh)
+
     while open {
         let now = std.sys.Clock.now()
-        rx.clear()
-        let got = session.poll_read(mut rx)?
-        if got is .Eof { open = false }
-        if rx.len() > 0u64 { app.pane.feed(rx.view_of(), now, mut actions) }
-        app.pane.tick(now, mut actions)
+        let got = false
+        let ended: Vec<u64> = Vec.new<u64>()
+        for k in 0u64..app.panes.len() {
+            rx.clear()
+            try {
+                if shells[k].poll_read(mut rx)? is .Eof { ended.push(app.panes[k].id) }
+            } catch {
+                std.sys.IoError { .. } => ended.push(app.panes[k].id),
+            }
+            if shells[k].try_wait() is .Some(_) && rx.len() == 0u64 { ended.push(app.panes[k].id) }
+            if rx.len() > 0u64 {
+                got = true
+                last_output = now
+                app.panes[k].state.feed(rx.view_of(), now, mut actions)
+            }
+            app.panes[k].state.tick(now, mut actions)
+            flush(mut app, mut shells, k, now, mut actions, mut sh)
+        }
+        for id in ended {
+            if find(app, id) is .Some(_) {
+                if !close_pane(mut app, mut shells, id, mut sh) { open = false }
+                relayout(mut app, mut shells, now, mut actions, mut sh)
+            }
+        }
+        if !open { break }
 
-        let count = sh.poll(if rx.len() > 0u64 { 0u64 } else { 10u64 }, mut std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 64u64))
+        // shortcut: polls the shells, so idle output can be 50 ms late. Use a reader thread when the speed test shows it.
+        let wait_ms: u64 = if got { 0u64 } else if now - last_output < 1_000_000_000u64 { 8u64 } else { 50u64 }
+        let count = sh.poll(wait_ms, mut std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 64u64))
         for i in 0u64..count {
             let ev = events.get(i)
-            if ev.kind == ui.engine.EV_QUIT { open = false }
-            if ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_UP {
+            let t = std.sys.Clock.now()
+            last_output = t
+            if ev.kind == ui.engine.EV_QUIT {
+                open = false
+                break
+            }
+            if ev.kind == ui.engine.EV_RESIZE {
+                app.win_w = ev.a.to_f32() / 16.0
+                app.win_h = ev.b.to_f32() / 16.0
+                relayout(mut app, mut shells, t, mut actions, mut sh)
+                continue
+            }
+            if ev.kind == ui.engine.EV_KEY {
+                if command_for(ev.a, ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.current())) is .Some(cmd) {
+                    if !run_command(mut app, mut shells, cmd, t, mut actions, mut sh) {
+                        open = false
+                        break
+                    }
+                    continue
+                }
+            }
+            let pointer = ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_UP
+            if pointer {
                 ptr_x = ev.a.to_f32() / 16.0
                 ptr_y = ev.b.to_f32() / 16.0
             }
-            let ctx = ui.terminal.InputContext { has_selection: app.pane.selection is .Some(_) }
-            if ui.terminal.translate_host_event(ev, app.pane.metrics, app.pane.term.size(), ptr_x, ptr_y, ctx, "", mut tracker) is .Some(input) {
-                app.pane.handle_input(input, std.sys.Clock.now(), mut actions)
+            if ev.kind == ui.engine.EV_DOWN && ptr_y < TAB_BAR_H {
+                let tab = (ptr_x / TAB_W).to_u64()
+                if tab < app.layout.tab_count() {
+                    app.layout.active = tab
+                    relayout(mut app, mut shells, t, mut actions, mut sh)
+                }
+                continue
+            }
+            let n = app.layout.pane_count()
+            if ev.kind == ui.engine.EV_DOWN {
+                for p in 0u64..n {
+                    let r = pane_rect(p, n, app.win_w, app.win_h)
+                    if ptr_x >= r.x && ptr_x < r.x + r.w && app.layout.visible(p) != app.layout.focused() {
+                        app.layout.focus_visible(p)
+                        relayout(mut app, mut shells, t, mut actions, mut sh)
+                    }
+                }
+            }
+            let id = app.layout.focused()
+            let r = pane_rect(0u64, n, app.win_w, app.win_h)
+            for p in 0u64..n {
+                if app.layout.visible(p) == id { r = pane_rect(p, n, app.win_w, app.win_h) }
+            }
+            if find(app, id) is .Some(k) {
+                let local = if pointer {
+                    ui.engine.HostEvent { a: ev.a - (r.x * 16.0).to_i32(), b: ev.b - (r.y * 16.0).to_i32(), ..ev }
+                } else { ev }
+                let ctx = ui.terminal.InputContext { has_selection: app.panes[k].state.selection is .Some(_) }
+                if ui.terminal.translate_host_event(local, app.panes[k].state.metrics, app.panes[k].state.term.size(), ptr_x - r.x, ptr_y - r.y, ctx, "", mut tracker) is .Some(input) {
+                    app.panes[k].state.handle_input(input, t, mut actions)
+                    flush(mut app, mut shells, k, t, mut actions, mut sh)
+                }
             }
         }
 
-        for a in actions {
-            match a {
-                .SendBytes(b) => { let _ = session.send(b.view_of())? }
-                .ResizePty { size, pixels } => session.resize(size, pixels)?
-                .CopyText(t) => { let _ = sh.clipboard_write(t) }
-                _ => {}
+        let after = std.sys.Clock.now()
+        // The demo only drives the headless screenshot: a second tab, a split and one command in each pane.
+        if demo && demo_step == 0u64 && after - start > 200_000_000u64 {
+            demo_step = 1u64
+            let _ = run_command(mut app, mut shells, .NewTab, after, mut actions, mut sh)
+            let _ = run_command(mut app, mut shells, .NextTab, after, mut actions, mut sh)
+            let _ = run_command(mut app, mut shells, .Split, after, mut actions, mut sh)
+        }
+        if demo && demo_step == 1u64 && after - start > 3_000_000_000u64 {
+            demo_step = 2u64
+            for k in 0u64..app.panes.len() {
+                try { let _ = shells[k].send(std.bytes.of_str("echo \"hello from pane ${app.panes[k].id}\"\r").view_of())? } catch { std.sys.IoError { .. } => {} }
             }
         }
-        actions.clear()
 
-        if app.pane.dirty {
-            app.pane.dirty = false
+        // Then one shell exits: its pane must close.
+        if demo && demo_step == 2u64 && after - start > 4_500_000_000u64 {
+            demo_step = 3u64
+            let k = shells.len() - 1u64
+            try { let _ = shells[k].send(std.bytes.of_str("exit\r").view_of())? } catch { std.sys.IoError { .. } => {} }
+        }
+
+        for p in 0u64..app.layout.pane_count() {
+            if find(app, app.layout.visible(p)) is .Some(k) {
+                if app.panes[k].state.dirty {
+                    app.panes[k].state.dirty = false
+                    app.dirty = true
+                }
+            }
+        }
+        if app.dirty {
+            app.dirty = false
             scene.invalidate()
             let kind = scene.step_host_with(app, mut sh, draw)
             let _ = sh.present(mut scene, kind, scene.wants_frame())
         }
-        if shot is .Some(path) && now - start > 5_000_000_000u64 {
+        if shot is .Some(path) && after - start > 6_000_000_000u64 {
             let _ = sh.screenshot(path)
             open = false
         }
     }
 }
 
-fn run(shot: Option<str>) -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Clock } fails { std.sys.IoError } {
-    let mode = if shot is .Some(_) {
+fn run(shot: Option<str>, demo: bool, theme: u64) -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Clock } {
+    let headless = shot is .Some(_)
+    let mode = if headless {
         ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x }
     } else {
-        ui.SurfaceMode.Standard { min_w_pt: 320.0, min_h_pt: 200.0 }
+        ui.SurfaceMode.Standard { min_w_pt: 420.0, min_h_pt: 240.0 }
     }
-    let win_w: f32 = 900.0
-    let win_h: f32 = 560.0
-    let sh = ui.Window.open(win_w, win_h, "Yuukii", ui.tokens.Theme.Dark, mode)
+    let sh = ui.Window.open(WIN_W, WIN_H, "Yuukii", ui.tokens.Theme.Dark, mode)
     if !sh.is_open() { return 1u8 }
-    let metrics = metrics_for(sh)
-    let size = metrics.grid_for(win_w, win_h)
-    let pane = ui.terminal.PaneState.new(size.rows, size.cols, ui.terminal.ThemeKind.Dark)
-    pane.set_metrics(metrics, FONT_PT)
-    let session = ui.terminal.LocalSession.spawn("powershell.exe", ["-NoLogo"], ".", size)?
-    let app = App { pane: move pane }
-    let code: u8 = try {
-        pump(mut app, mut session, mut sh, shot)?
-        0u8
-    } catch {
-        std.sys.IoError { .. } => 1u8,
+    let panes: Vec<Pane> = Vec.new<Pane>()
+    let face = bind_font(mut sh)
+    let app = App {
+        panes: move panes,
+        layout: Layout.new(),
+        metrics: metrics_for(sh, face, headless),
+        theme,
+        face,
+        win_w: WIN_W,
+        win_h: WIN_H,
+        dirty: true,
+        notice: "",
     }
-    let _ = session.kill_and_close()
+    let shells: Vec<ui.terminal.LocalSession> = Vec.new<ui.terminal.LocalSession>()
+    add_pane(mut app, mut shells, 0u64, mut sh)
+    let code: u8 = if app.panes.len() == 0u64 { 1u8 } else {
+        pump(mut app, mut shells, mut sh, shot, demo)
+        0u8
+    }
+    for k in 0u64..app.panes.len() { app.panes[k].state.release_gpu_media(mut sh) }
+    for session in move shells { let _ = session.kill_and_close() }
     sh.close()
     code
 }
 
+/// Flags, for tests: `--screenshot <png>`, `--demo`, `--theme <0..2>`.
 pub fn main() -> u8 {
     provide { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Clock.Live, std.sys.SystemEnv } {
         let args = std.os.args()
-        let shot: Option<str> = if args.len() > 1u64 && args[0u64] == "--screenshot" { .Some(args[1u64].clone()) } else { .None }
-        try {
-            run(shot)?
-        } catch {
-            std.sys.IoError { .. } => 1u8,
+        let shot: Option<str> = .None
+        let demo = false
+        let theme: u64 = 0u64
+        for i in 0u64..args.len() {
+            if args[i] == "--demo" { demo = true }
+            if i + 1u64 < args.len() && args[i] == "--screenshot" { shot = .Some(args[i + 1u64].clone()) }
+            if i + 1u64 < args.len() && args[i] == "--theme" {
+                if args[i + 1u64] == "1" { theme = 1u64 }
+                if args[i + 1u64] == "2" { theme = 2u64 }
+            }
         }
+        run(shot, demo, theme)
     }
 }

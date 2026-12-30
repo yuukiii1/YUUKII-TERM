@@ -1,0 +1,41 @@
+namespace yuukii
+
+pub const THEME_COUNT: u64 = 3u64
+
+/// Colors of one theme, as 0xRRGGBB. The values come from the design table.
+struct Palette {
+    name: str,
+    light: bool,
+    bg: u32,
+    surface: u32,
+    text: u32,
+    muted: u32,
+    accent: u32,
+    added: u32,
+    removed: u32,
+    warning: u32,
+}
+
+fn palette(i: u64) -> Palette {
+    match i % THEME_COUNT {
+        0u64 => Palette { name: "graphite", light: false, bg: 0x101114u32, surface: 0x181A1Fu32, text: 0xE8E9EDu32, muted: 0x9A9FAAu32, accent: 0x7AA2F7u32, added: 0x5FD38Du32, removed: 0xF7768Eu32, warning: 0xE5C07Bu32 },
+        1u64 => Palette { name: "neon", light: false, bg: 0x0B0A14u32, surface: 0x151327u32, text: 0xF2EFFFu32, muted: 0xA59FC4u32, accent: 0xFF5FD2u32, added: 0x3DF5B0u32, removed: 0xFF6B81u32, warning: 0xFFD166u32 },
+        _ => Palette { name: "paper", light: true, bg: 0xFAFAF7u32, surface: 0xFFFFFFu32, text: 0x1C1D21u32, muted: 0x5C616Bu32, accent: 0x2456C9u32, added: 0x12703Cu32, removed: 0xB3263Eu32, warning: 0x8A5A00u32 },
+    }
+}
+
+fn channel(rgb: u32, shift: u32) -> f32 {
+    let v = ((rgb >> shift) & 0xFFu32).to_f32() / 255.0
+    if v <= 0.03928 { v / 12.92 } else { std.f32.pow((v + 0.055) / 1.055, 2.4) }
+}
+
+fn luminance(rgb: u32) -> f32 {
+    0.2126 * channel(rgb, 16u32) + 0.7152 * channel(rgb, 8u32) + 0.0722 * channel(rgb, 0u32)
+}
+
+/// WCAG contrast ratio of two colors.
+fn contrast(a: u32, b: u32) -> f32 {
+    let x = luminance(a)
+    let y = luminance(b)
+    if x > y { (x + 0.05) / (y + 0.05) } else { (y + 0.05) / (x + 0.05) }
+}

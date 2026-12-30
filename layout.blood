@@ -1,0 +1,94 @@
+namespace yuukii
+
+pub const TAB_BAR_H: f32 = 34.0
+pub const STATUS_H: f32 = 26.0
+pub const TAB_W: f32 = 120.0
+pub const PANE_GAP: f32 = 1.0
+
+struct Tab { ids: Vec<u64>, focus: u64 }
+
+/// Which panes exist, in which tab, and which one has the keyboard. Pane ids are never reused.
+struct Layout { tabs: Vec<Tab>, active: u64, next_id: u64 }
+
+@derive(Copy)
+struct Rect { x: f32, y: f32, w: f32, h: f32 }
+
+fn Layout.new() -> Layout {
+    let tabs: Vec<Tab> = Vec.new<Tab>()
+    let ids: Vec<u64> = Vec.new<u64>()
+    ids.push(0u64)
+    tabs.push(Tab { ids: move ids, focus: 0u64 })
+    Layout { tabs: move tabs, active: 0u64, next_id: 1u64 }
+}
+
+fn Layout.focused(l: Layout) -> u64 {
+    let f = l.tabs[l.active].focus
+    l.tabs[l.active].ids[f]
+}
+
+fn Layout.tab_count(l: Layout) -> u64 { l.tabs.len() }
+
+fn Layout.pane_count(l: Layout) -> u64 { l.tabs[l.active].ids.len() }
+
+fn Layout.visible(l: Layout, i: u64) -> u64 { l.tabs[l.active].ids[i] }
+
+fn Layout.split(mut l: Layout) -> u64 {
+    let id = l.next_id
+    l.next_id += 1u64
+    let a = l.active
+    l.tabs[a].ids.push(id)
+    l.tabs[a].focus = l.tabs[a].ids.len() - 1u64
+    id
+}
+
+fn Layout.new_tab(mut l: Layout) -> u64 {
+    let id = l.next_id
+    l.next_id += 1u64
+    let ids: Vec<u64> = Vec.new<u64>()
+    ids.push(id)
+    l.tabs.push(Tab { ids: move ids, focus: 0u64 })
+    l.active = l.tabs.len() - 1u64
+    id
+}
+
+/// Removes pane `id`. Returns false when it was the last pane: the app must then exit.
+fn Layout.close(mut l: Layout, id: u64) -> bool {
+    for t in 0u64..l.tabs.len() {
+        for p in 0u64..l.tabs[t].ids.len() {
+            if l.tabs[t].ids[p] != id { continue }
+            if l.tabs[t].ids.len() == 1u64 {
+                if l.tabs.len() == 1u64 { return false }
+                try { let _ = l.tabs.remove(t)? } catch { std.NotFound => {} }
+                if l.active > t || l.active == l.tabs.len() { l.active -= 1u64 }
+            } else {
+                try { let _ = l.tabs[t].ids.remove(p)? } catch { std.NotFound => {} }
+                let f = l.tabs[t].focus
+                if f > p || f == l.tabs[t].ids.len() { l.tabs[t].focus = f - 1u64 }
+            }
+            return true
+        }
+    }
+    true
+}
+
+fn Layout.focus_visible(mut l: Layout, i: u64) {
+    let a = l.active
+    if i < l.tabs[a].ids.len() { l.tabs[a].focus = i }
+}
+
+fn Layout.move_focus(mut l: Layout, forward: bool) {
+    let a = l.active
+    let n = l.tabs[a].ids.len()
+    let step = if forward { 1u64 } else { n - 1u64 }
+    l.tabs[a].focus = (l.tabs[a].focus + step) % n
+}
+
+fn Layout.next_tab(mut l: Layout) {
+    l.active = (l.active + 1u64) % l.tabs.len()
+}
+
+/// Rectangle of pane `i` of `n` side by side panes, between the tab bar and the status line.
+fn pane_rect(i: u64, n: u64, win_w: f32, win_h: f32) -> Rect {
+    let w = (win_w - PANE_GAP * (n - 1u64).to_f32()) / n.to_f32()
+    Rect { x: i.to_f32() * (w + PANE_GAP), y: TAB_BAR_H, w, h: win_h - TAB_BAR_H - STATUS_H }
+}

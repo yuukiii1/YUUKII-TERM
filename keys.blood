@@ -1,0 +1,22 @@
+namespace yuukii
+
+@derive(Copy, Eq, Show)
+enum Cmd { NewTab, Split, Close, NextTab, FocusLeft, FocusRight, NextTheme }
+
+/// The app command for a host key event, or `None` when the key belongs to the shell.
+fn command_for(code: i32, mods: vt.KeyMods) -> Option<Cmd> {
+    let shift = mods.shift
+    if !mods.ctrl || mods.alt { return .None }
+    if code == ui.engine.HOST_KEY_TAB { return .Some(Cmd.NextTab) }
+    if !shift { return .None }
+    if code == ui.engine.HOST_KEY_LEFT { return .Some(Cmd.FocusLeft) }
+    if code == ui.engine.HOST_KEY_RIGHT { return .Some(Cmd.FocusRight) }
+    let c = if code >= 65i32 && code <= 90i32 { code + 32i32 } else { code }
+    match c {
+        116i32 => .Some(Cmd.NewTab),
+        100i32 => .Some(Cmd.Split),
+        119i32 => .Some(Cmd.Close),
+        101i32 => .Some(Cmd.NextTheme),
+        _ => .None,
+    }
+}
