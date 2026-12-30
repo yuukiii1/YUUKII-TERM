@@ -1,159 +1,80 @@
 namespace yuukii
 
 pub const NAV_H: f32 = 28.0
-pub const TAB_W: f32 = 144.0
-pub const TAB_MIN_W: f32 = 64.0
-/// Room that the other bar modules need beside the tabs.
-pub const NAV_SIDE_W: f32 = 640.0
-/// The smallest side pane. A click brings it to the main place, so it can be small.
-pub const MIN_PANE_W: f32 = 100.0
-pub const MIN_PANE_H: f32 = 72.0
-/// The line above each terminal that says what the pane is doing.
-pub const HEAD_H: f32 = 18.0
-pub const PANE_GAP: f32 = 1.0
+/// The line above the work area and above the code panel.
+pub const HEAD_H: f32 = 20.0
+/// The list of panes on the left.
+pub const LIST_W: f32 = 232.0
+pub const GAP: f32 = 1.0
+/// A narrower window has no room for the code panel.
+pub const CODE_MIN_WIN: f32 = 900.0
 
-struct Tab { key: u64, ids: Vec<u64>, focus: u64 }
-
-/// Which panes exist, in which tab, and which one has the keyboard. Pane ids are never reused.
-struct Layout { tabs: Vec<Tab>, active: u64, next_id: u64 }
+/// Which panes exist and which one is in the work area. Pane ids are never reused.
+struct Layout { ids: Vec<u64>, active: u64, next_id: u64 }
 
 @derive(Copy)
 struct Rect { x: f32, y: f32, w: f32, h: f32 }
 
 fn Layout.new() -> Layout {
-    let tabs: Vec<Tab> = Vec.new<Tab>()
     let ids: Vec<u64> = Vec.new<u64>()
     ids.push(0u64)
-    tabs.push(Tab { key: 0u64, ids: move ids, focus: 0u64 })
-    Layout { tabs: move tabs, active: 0u64, next_id: 1u64 }
+    Layout { ids: move ids, active: 0u64, next_id: 1u64 }
 }
 
-fn Layout.focused(l: Layout) -> u64 {
-    let f = l.tabs[l.active].focus
-    l.tabs[l.active].ids[f]
-}
+fn Layout.count(l: Layout) -> u64 { l.ids.len() }
 
-fn Layout.tab_count(l: Layout) -> u64 { l.tabs.len() }
+fn Layout.id_at(l: Layout, i: u64) -> u64 { l.ids[i] }
 
-/// Stays the same while the tab lives, so that its animation follows it.
-fn Layout.tab_key(l: Layout, t: u64) -> u64 { l.tabs[t].key }
+fn Layout.focused(l: Layout) -> u64 { l.ids[l.active] }
 
-fn Layout.tab_ids(l: Layout, t: u64) -> Vec<u64> {
-    let ids: Vec<u64> = Vec.new<u64>()
-    for p in 0u64..l.tabs[t].ids.len() { ids.push(l.tabs[t].ids[p]) }
-    ids
-}
-
-fn Layout.tab_focus(l: Layout, t: u64) -> u64 { l.tabs[t].ids[l.tabs[t].focus] }
-
-fn Layout.pane_count(l: Layout) -> u64 { l.tabs[l.active].ids.len() }
-
-fn Layout.visible(l: Layout, i: u64) -> u64 { l.tabs[l.active].ids[i] }
-
-fn Layout.split(mut l: Layout) -> u64 {
+/// Adds a pane at the end of the list and shows it.
+fn Layout.add(mut l: Layout) -> u64 {
     let id = l.next_id
     l.next_id += 1u64
-    let a = l.active
-    // The new pane takes the main place (index 0), so its shell starts large.
-    let ids: Vec<u64> = Vec.new<u64>()
-    ids.push(id)
-    for p in 0u64..l.tabs[a].ids.len() { ids.push(l.tabs[a].ids[p]) }
-    l.tabs[a].ids = move ids
-    l.tabs[a].focus = 0u64
-    id
-}
-
-/// Swaps visible pane `i` with the main pane and gives it the keyboard.
-fn Layout.promote(mut l: Layout, i: u64) {
-    let a = l.active
-    if i >= l.tabs[a].ids.len() { return }
-    let main = l.tabs[a].ids[0u64]
-    let picked = l.tabs[a].ids[i]
-    l.tabs[a].ids[0u64] = picked
-    l.tabs[a].ids[i] = main
-    l.tabs[a].focus = 0u64
-}
-
-fn Layout.new_tab(mut l: Layout) -> u64 {
-    let id = l.next_id
-    l.next_id += 1u64
-    let ids: Vec<u64> = Vec.new<u64>()
-    ids.push(id)
-    l.tabs.push(Tab { key: id, ids: move ids, focus: 0u64 })
-    l.active = l.tabs.len() - 1u64
+    l.ids.push(id)
+    l.active = l.ids.len() - 1u64
     id
 }
 
 /// Removes pane `id`. Returns false when it was the last pane: the app must then exit.
 fn Layout.close(mut l: Layout, id: u64) -> bool {
-    for t in 0u64..l.tabs.len() {
-        for p in 0u64..l.tabs[t].ids.len() {
-            if l.tabs[t].ids[p] != id { continue }
-            if l.tabs[t].ids.len() == 1u64 {
-                if l.tabs.len() == 1u64 { return false }
-                try { let _ = l.tabs.remove(t)? } catch { std.NotFound => {} }
-                if l.active > t || l.active == l.tabs.len() { l.active -= 1u64 }
-            } else {
-                try { let _ = l.tabs[t].ids.remove(p)? } catch { std.NotFound => {} }
-                let f = l.tabs[t].focus
-                if f > p || f == l.tabs[t].ids.len() { l.tabs[t].focus = f - 1u64 }
-            }
-            return true
-        }
+    for i in 0u64..l.ids.len() {
+        if l.ids[i] != id { continue }
+        if l.ids.len() == 1u64 { return false }
+        try { let _ = l.ids.remove(i)? } catch { std.NotFound => {} }
+        if l.active > i || l.active == l.ids.len() { l.active -= 1u64 }
+        return true
     }
     true
 }
 
-fn Layout.focus_visible(mut l: Layout, i: u64) {
-    let a = l.active
-    if i < l.tabs[a].ids.len() { l.tabs[a].focus = i }
+fn Layout.select(mut l: Layout, i: u64) {
+    if i < l.ids.len() { l.active = i }
 }
 
-fn Layout.move_focus(mut l: Layout, forward: bool) {
-    let a = l.active
-    let n = l.tabs[a].ids.len()
-    let step = if forward { 1u64 } else { n - 1u64 }
-    l.tabs[a].focus = (l.tabs[a].focus + step) % n
+fn Layout.step(mut l: Layout, forward: bool) {
+    let n = l.ids.len()
+    let by = if forward { 1u64 } else { n - 1u64 }
+    l.active = (l.active + by) % n
 }
 
-fn Layout.next_tab(mut l: Layout) {
-    l.active = (l.active + 1u64) % l.tabs.len()
+fn code_shown(win_w: f32, on: bool) -> bool { on && win_w >= CODE_MIN_WIN }
+
+fn code_width(win_w: f32, on: bool) -> f32 {
+    if code_shown(win_w, on) { (win_w - LIST_W) * 0.45 } else { 0.0 }
 }
 
-/// Rectangle of pane `i` of `n`, below the bar. A spiral: pane 0 takes the left half,
-/// each next pane takes half of the rest (top, then left, then top), the last takes all of the rest.
-fn pane_rect(i: u64, n: u64, win_w: f32, win_h: f32) -> Rect {
-    let x: f32 = 0.0
-    let y: f32 = NAV_H
-    let w = win_w
-    let h = win_h - NAV_H
-    let k = 0u64
-    while k < i && k + 1u64 < n {
-        if k % 2u64 == 0u64 {
-            w = (w - PANE_GAP) / 2.0
-            x = x + w + PANE_GAP
-        } else {
-            h = (h - PANE_GAP) / 2.0
-            y = y + h + PANE_GAP
-        }
-        k += 1u64
-    }
-    if i + 1u64 < n {
-        if i % 2u64 == 0u64 { w = (w - PANE_GAP) / 2.0 } else { h = (h - PANE_GAP) / 2.0 }
-    }
-    Rect { x, y, w, h }
+/// The active pane, header included.
+fn work_rect(win_w: f32, win_h: f32, code: bool) -> Rect {
+    let cw = code_width(win_w, code)
+    let used = if cw > 0.0 { cw + GAP } else { 0.0 }
+    Rect { x: LIST_W + GAP, y: NAV_H, w: win_w - LIST_W - GAP - used, h: win_h - NAV_H }
 }
 
-/// The part of a pane below its header, where the terminal is.
+/// The part below a header, where the terminal is.
 fn term_rect(r: Rect) -> Rect { Rect { x: r.x, y: r.y + HEAD_H, w: r.w, h: r.h - HEAD_H } }
 
-/// Whether `n` panes can become `n + 1` and the smallest one stays usable.
-fn can_split(n: u64, win_w: f32, win_h: f32) -> bool {
-    let last = pane_rect(n, n + 1u64, win_w, win_h)
-    last.w >= MIN_PANE_W && last.h >= MIN_PANE_H
-}
-
-fn tab_width(tabs: u64, win_w: f32) -> f32 {
-    let w = (win_w - NAV_SIDE_W) / tabs.to_f32()
-    if w > TAB_W { TAB_W } else if w < TAB_MIN_W { TAB_MIN_W } else { w }
+/// Height of one list entry: three lines, or less when many panes must fit.
+fn item_height(count: u64, list_h: f32) -> f32 {
+    if count.to_f32() * 60.0 <= list_h { 60.0 } else if count.to_f32() * 40.0 <= list_h { 40.0 } else { 22.0 }
 }

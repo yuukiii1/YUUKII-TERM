@@ -1,94 +1,45 @@
 namespace yuukii
 
-test "new tab and split give new ids and move focus to them" {
+test "a new pane goes to the end of the list and is shown" {
     let l = Layout.new()
-    assert l.focused() == 0u64
-    let a = l.split()
-    assert a == 1u64 && l.focused() == 1u64 && l.pane_count() == 2u64
-    let b = l.new_tab()
-    assert b == 2u64 && l.tab_count() == 2u64 && l.pane_count() == 1u64 && l.focused() == 2u64
+    let a = l.add()
+    let b = l.add()
+    assert l.count() == 3u64 && l.id_at(1u64) == a && l.focused() == b
 }
 
-test "close keeps a valid focus and reports the last pane" {
+test "close keeps a valid choice and reports the last pane" {
     let l = Layout.new()
-    let _ = l.split()
-    assert l.close(1u64)
-    assert l.focused() == 0u64 && l.pane_count() == 1u64
-    let b = l.new_tab()
+    let a = l.add()
+    let b = l.add()
+    l.select(1u64)
+    assert l.close(a)
+    assert l.focused() == b
     assert l.close(b)
-    assert l.tab_count() == 1u64 && l.focused() == 0u64
+    assert l.focused() == 0u64 && l.count() == 1u64
     assert !l.close(0u64)
 }
 
-test "closing a pane in a hidden tab keeps the visible tab" {
+test "steps wrap and a bad number changes nothing" {
     let l = Layout.new()
-    let b = l.new_tab()
-    assert l.close(0u64)
-    assert l.tab_count() == 1u64 && l.focused() == b
-}
-
-test "focus and tab changes wrap" {
-    let l = Layout.new()
-    let a = l.split()
-    l.move_focus(true)
+    let a = l.add()
+    l.step(true)
     assert l.focused() == 0u64
-    l.move_focus(false)
+    l.step(false)
     assert l.focused() == a
-    let b = l.new_tab()
-    l.next_tab()
+    l.select(9u64)
     assert l.focused() == a
-    l.next_tab()
-    assert l.focused() == b
 }
 
-test "the main pane is left and the others halve the rest in turn" {
-    let main = pane_rect(0u64, 4u64, 901.0, 629.0)
-    let top = pane_rect(1u64, 4u64, 901.0, 629.0)
-    let left = pane_rect(2u64, 4u64, 901.0, 629.0)
-    let right = pane_rect(3u64, 4u64, 901.0, 629.0)
-    assert main.x == 0.0 && main.y == NAV_H && main.w == 450.0 && main.h == 601.0
-    assert top.x == 451.0 && top.y == NAV_H && top.w == 450.0 && top.h == 300.0
-    assert left.x == 451.0 && left.y == NAV_H + 301.0 && left.w == 224.5 && left.h == 300.0
-    assert right.x == 676.5 && right.y == left.y && right.w == 224.5 && right.h == 300.0
+test "the work area sits between the list and the code panel" {
+    let with = work_rect(1233.0, 628.0, true)
+    assert with.x == LIST_W + GAP && with.y == NAV_H && with.h == 600.0
+    assert with.w + code_width(1233.0, true) + GAP + with.x == 1233.0
+    let narrow = work_rect(800.0, 628.0, true)
+    assert !code_shown(800.0, true) && narrow.w == 800.0 - LIST_W - GAP
 }
 
-test "splits go on until a pane would be too small" {
-    assert can_split(1u64, 1000.0, 620.0)
-    assert can_split(6u64, 1000.0, 620.0)
-    assert !can_split(7u64, 1000.0, 620.0)
-    assert can_split(7u64, 1920.0, 1050.0)
-    assert !can_split(8u64, 1920.0, 1050.0)
-}
-
-test "a split puts the new pane in the main place and keeps the order" {
-    let l = Layout.new()
-    let a = l.split()
-    let b = l.split()
-    assert l.visible(0u64) == b && l.visible(1u64) == a && l.visible(2u64) == 0u64
-    assert l.focused() == b
-}
-
-test "promote swaps a side pane with the main pane" {
-    let l = Layout.new()
-    let a = l.split()
-    let b = l.split()
-    l.promote(2u64)
-    assert l.visible(0u64) == 0u64 && l.visible(1u64) == a && l.visible(2u64) == b
-    assert l.focused() == 0u64
-    l.promote(9u64)
-    assert l.visible(0u64) == 0u64
-}
-
-test "a tab keeps its key when an earlier tab closes" {
-    let l = Layout.new()
-    let b = l.new_tab()
-    let key = l.tab_key(1u64)
-    assert l.close(0u64)
-    assert l.tab_key(0u64) == key && l.tab_ids(0u64).len() == 1u64 && l.tab_ids(0u64)[0u64] == b
-}
-
-test "tabs shrink to fit the bar but stay wide enough for the close icon" {
-    assert tab_width(2u64, 1000.0) == TAB_W
-    assert tab_width(8u64, 1000.0) < TAB_W
-    assert tab_width(50u64, 1000.0) == TAB_MIN_W
+test "list entries get shorter when many panes must fit" {
+    assert item_height(5u64, 600.0) == 60.0
+    assert item_height(12u64, 600.0) == 40.0
+    assert item_height(20u64, 600.0) == 22.0
 }

@@ -1,7 +1,7 @@
 namespace yuukii
 
 @derive(Copy, Eq, Show)
-enum Cmd { NewTab, Split, Close, NextTab, FocusLeft, FocusRight, NextTheme, ToggleMotion, NextShell, ZoomIn, ZoomOut, ZoomReset, GoTab(u64), Promote }
+enum Cmd { NewTab, Split, Close, NextTab, FocusLeft, FocusRight, NextTheme, ToggleMotion, NextShell, ZoomIn, ZoomOut, ZoomReset, GoTab(u64), Menu, CodePanel }
 
 /// The app command for a host key event, or `None` when the key belongs to the shell.
 fn command_for(code: i32, mods: vt.KeyMods) -> Option<Cmd> {
@@ -18,10 +18,13 @@ fn command_for(code: i32, mods: vt.KeyMods) -> Option<Cmd> {
     if !shift { return .None }
     if code == ui.engine.HOST_KEY_LEFT { return .Some(Cmd.FocusLeft) }
     if code == ui.engine.HOST_KEY_RIGHT { return .Some(Cmd.FocusRight) }
-    if code == ui.engine.HOST_KEY_ENTER { return .Some(Cmd.Promote) }
+    if code == ui.engine.HOST_KEY_UP { return .Some(Cmd.FocusLeft) }
+    if code == ui.engine.HOST_KEY_DOWN { return .Some(Cmd.FocusRight) }
     let c = if code >= 65i32 && code <= 90i32 { code + 32i32 } else { code }
     match c {
         115i32 => .Some(Cmd.NextShell),
+        117i32 => .Some(Cmd.Menu),
+        103i32 => .Some(Cmd.CodePanel),
         116i32 => .Some(Cmd.NewTab),
         100i32 => .Some(Cmd.Split),
         119i32 => .Some(Cmd.Close),

@@ -5,10 +5,10 @@ State on 2026-12-30. "Done" means built. "Tested" says if it was checked in a re
 
 | Feature | From | State | Tested |
 |---|---|---|---|
-| Tabs, close icon, new tab button | both | done | yes |
-| Side by side split panes | both | done | yes |
-| Nested split panes (spiral); click brings a pane to the main place | Tabby, tmux | done | yes |
-| Header on each pane with its context | Yuukii | done | yes |
+| Pane list on the left, close icon, new shell button | cmux, Tabby | done | yes |
+| Split panes | both | removed: the new design shows one pane at a time | |
+| State of each pane (run, waits, idle) from output and bell | Yuukii | done | bell from a command yes; Claude Code no |
+| Code panel with the diff of the newest changed file | Yuukii | done, for git folders | yes |
 | Themes, switch at run time | both | done (3 themes) | yes |
 | Theme files, custom colors, background opacity | both | next | |
 | Shell profiles: PowerShell, cmd, Git Bash, WSL | Tabby | done | WSL not tested |

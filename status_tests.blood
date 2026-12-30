@@ -19,3 +19,11 @@ test "the meter moves only after its period and reports when the picture changes
 test "spinner frames wrap" {
     assert spinner(0u64) == spinner(4u64) && spinner(0u64) != spinner(1u64)
 }
+
+test "the state line says waits, run or idle" {
+    let s: u64 = 1_000_000_000u64
+    assert state_label(true, 100u64 * s, 100u64 * s, 0u64) == "! WAITS"
+    assert state_label(false, 75u64 * s, 74u64 * s, 1u64 * s) == "run 01:14"
+    assert state_label(false, 10u64 * s, 1u64 * s, 0u64) == "idle"
+    assert state_label(false, 200u64 * s, 10u64 * s, 0u64) == "idle 3m"
+}

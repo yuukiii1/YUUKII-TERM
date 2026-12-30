@@ -53,3 +53,25 @@ fn Meter.spark(m: Meter) -> str {
 fn spinner(step: u64) -> str {
     match step % 4u64 { 0u64 => "|", 1u64 => "/", 2u64 => "-", _ => "\\" }
 }
+
+/// Output younger than this counts as running.
+pub const QUIET_NS: u64 = 2_000_000_000u64
+
+fn two(n: u64) -> str { "${if n < 10u64 { "0" } else { "" }}${n}" }
+
+/// The state line of a pane in the list. A bell means that the program waits for you.
+fn state_label(waits: bool, now: u64, last_ns: u64, run_since: u64) -> str {
+    if waits { return "! WAITS" }
+    let quiet = now - last_ns
+    if quiet < QUIET_NS {
+        let s = (now - run_since) / 1_000_000_000u64
+        return "run ${two(s / 60u64)}:${two(s % 60u64)}"
+    }
+    let minutes = quiet / 60_000_000_000u64
+    if minutes == 0u64 { "idle" } else { "idle ${minutes}m" }
+}
+
+/// PowerShell script for the code panel: the diff of the newest changed file, at most `lines` long.
+fn diff_script(lines: u64) -> str {
+    "$$ErrorActionPreference = 'SilentlyContinue'; $$n = @(git ls-files -o --exclude-standard); $$f = @(git diff HEAD --name-only --relative 2>$$null) + $$n | Where-Object { $$_ -and (Test-Path -LiteralPath $$_) } | Sort-Object { (Get-Item -LiteralPath $$_).LastWriteTime } | Select-Object -Last 1; if (-not $$f) { 'no changed files here' } else { $$f; ''; $$o = if ($$n -contains $$f) { git diff --no-index --color=always -- /dev/null $$f 2>$$null } else { git diff HEAD --color=always -U6 -- $$f 2>$$null }; $$o | Select-Object -Skip 4 -First ${lines} }"
+}

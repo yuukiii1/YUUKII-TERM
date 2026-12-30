@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><style>*{margin:0;padding:0;box-sizing:border-box}
+body{width:1200px;height:720px;overflow:hidden;background:#101114;color:#E8E9ED;font:13px/18px "CaskaydiaCove NFM","Cascadia Code",Consolas,monospace;white-space:pre}
+.row{display:flex}.col{display:flex;flex-direction:column;min-width:0;min-height:0}.f{flex:1;min-width:0;min-height:0;overflow:hidden}
+.bar{height:28px;line-height:28px;background:#181A1F;color:#9A9FAA;flex:none}
+.bar b,.bar span{display:inline-block;padding:0 10px;font-weight:400;height:28px}
+.on{background:#7AA2F7;color:#101114}.a{color:#7AA2F7}.g{color:#5FD38D}.r{color:#F7768E}.y{color:#E5C07B}.m{color:#9A9FAA}.w{color:#E8E9ED}
+.wait{background:#E5C07B;color:#101114}
+.h{height:20px;line-height:20px;background:#181A1F;padding:0 8px;display:flex;justify-content:space-between;flex:none}
+.t{padding:6px 8px}.p{border:1px solid #2A2D35}.foc{border-color:#7AA2F7}.need{border-color:#E5C07B}
+.cur{display:inline-block;width:8px;height:15px;background:#7AA2F7;vertical-align:-2px}</style><div class="col" style="width:1200px;height:720px"><div class="row" style="height:28px;line-height:28px;padding:0 8px;color:#9A9FAA;flex:none"><span class="a">yuukii</span>  |  1:<span class="w">shop</span>*  2:notes  [+]<div class="f"></div><span class="y">! 1 waits</span>  |   pwsh  |  16:20</div><div class="row f"><div class="col f" style="position:relative;overflow:visible;margin:9px 4px 4px;border:1px solid #7AA2F7;"><span style="position:absolute;top:-10px;left:10px;background:#101114;padding:0 6px;color:#7AA2F7">[ 1 Fix the login bug  ]</span><div class="f t" style="padding-top:12px"><span class="g">●</span> Read   <span class="w">auth/session.ts</span>
+<span class="g">●</span> Update <span class="w">auth/session.ts</span>
+<span class="m">   41   const ttl = config.ttl</span>
+<span class="r">   42 - if (now > s.created + ttl) return s</span>
+<span class="g">   42 + if (now > s.created + ttl) return null</span>
+<span class="m">   43   return refresh(s)</span>
+
+<span class="g">●</span> Run    <span class="w">npm test -- session</span>
+<span class="m">   14 passed, 0 failed</span>
+
+The expiry check returned the old session.
+It now returns null, so the user signs in again.
+
+<span class="a">&gt;</span> <span class="cur"></span></div></div><div class="col f"><div class="col f" style="position:relative;overflow:visible;margin:9px 4px 4px;border:1px solid #E5C07B;"><span style="position:absolute;top:-10px;left:10px;background:#101114;padding:0 6px;color:#E5C07B">[ 2 Release notes: WAITS  ]</span><div class="f t" style="padding-top:12px"><span class="y">Allow this command?</span>
+  <span class="w">git push origin main</span>
+
+  1. Yes
+  2. No, tell me why</div></div><div class="row f"><div class="col f" style="position:relative;overflow:visible;margin:9px 4px 4px;border:1px solid #3A3E49;"><span style="position:absolute;top:-10px;left:10px;background:#101114;padding:0 6px;color:#9A9FAA">[ 3 cargo build  ]</span><div class="f t" style="padding-top:12px"><span class="m">building 214/380</span>
+<span class="g">[##########......]</span> 56%
+<span class="y">warn</span> unused import</div></div><div class="col f"><div class="col f" style="position:relative;overflow:visible;margin:9px 4px 4px;border:1px solid #3A3E49;"><span style="position:absolute;top:-10px;left:10px;background:#101114;padding:0 6px;color:#9A9FAA">[ 4 server log  ]</span><div class="f t" style="padding-top:12px"><span class="m">GET /session 200 12ms
+GET /session 401  4ms
+POST /login  200 88ms</span></div></div><div class="col f" style="position:relative;overflow:visible;margin:9px 4px 4px;border:1px solid #3A3E49;"><span style="position:absolute;top:-10px;left:10px;background:#101114;padding:0 6px;color:#9A9FAA">[ 5 git status  ]</span><div class="f t" style="padding-top:12px"><span class="a">@</span> D:\Code\shop&gt; git status
+<span class="m">2 files changed</span></div></div></div></div></div></div><div class="row m" style="height:24px;line-height:24px;padding:0 8px;flex:none">ctx <span class="g">████░░░░░░</span> 41%   5h <span class="y">███████░░░</span> 68%   out <span class="a">▁▂▅▇▃▁▂▆</span><div class="f"></div>^S+D split  ^S+Enter main  ^S+W close</div></div>

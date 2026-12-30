@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><style>*{margin:0;padding:0;box-sizing:border-box}
+body{width:1200px;height:720px;overflow:hidden;background:#101114;color:#E8E9ED;font:13px/18px "CaskaydiaCove NFM","Cascadia Code",Consolas,monospace;white-space:pre}
+.row{display:flex}.col{display:flex;flex-direction:column;min-width:0;min-height:0}.f{flex:1;min-width:0;min-height:0;overflow:hidden}
+.bar{height:28px;line-height:28px;background:#181A1F;color:#9A9FAA;flex:none}
+.bar b,.bar span{display:inline-block;padding:0 10px;font-weight:400;height:28px}
+.on{background:#7AA2F7;color:#101114}.a{color:#7AA2F7}.g{color:#5FD38D}.r{color:#F7768E}.y{color:#E5C07B}.m{color:#9A9FAA}.w{color:#E8E9ED}
+.wait{background:#E5C07B;color:#101114}
+.h{height:20px;line-height:20px;background:#181A1F;padding:0 8px;display:flex;justify-content:space-between;flex:none}
+.t{padding:6px 8px}.p{border:1px solid #2A2D35}.foc{border-color:#7AA2F7}.need{border-color:#E5C07B}
+.cur{display:inline-block;width:8px;height:15px;background:#7AA2F7;vertical-align:-2px}</style><div class="col" style="width:1200px;height:720px"><div class="bar row"><b class="on">yuukii</b><b class="w">shop</b><b>main +2 -1</b><div class="f"></div><span class="wait">! 1 waits for you</span><span class="w"> pwsh</span><span>&lt;graphite&gt;</span><span>16:20</span></div><div class="row f"><div class="col" style="width:252px;flex:none;background:#181A1F"><div style="padding:6px 10px" class="m">agents and shells</div><div style="padding:6px 10px;background:#22252D;border-left:2px solid #7AA2F7;"><div class="w">1  Fix the login bug</div><div class="g">  | run 02:14   ctx 41%</div><div class="m">  session.ts  +1 -1</div></div><div style="padding:6px 10px;border-left:2px solid transparent;"><div class="w">2  Release notes</div><div class="y">  ! WAITS: git push</div><div class="m">  asked 40s ago</div></div><div style="padding:6px 10px;border-left:2px solid transparent;"><div class="w">3  cargo build</div><div class="g">  / run  56%</div><div class="m">  214 of 380</div></div><div style="padding:6px 10px;border-left:2px solid transparent;"><div class="w">4  server log</div><div class="m">  idle</div><div class="m">  last line 3m ago</div></div><div style="padding:6px 10px;border-left:2px solid transparent;"><div class="w">5  git status</div><div class="m">  done</div><div class="m">  exit 0</div></div><div class="f"></div><div style="padding:8px 10px" class="m">5h  <span class="y">[#######...]</span> 68%
+week <span class="g">[###.......]</span> 31%</div></div><div class="col p foc" style="flex:1.1"><div class="h "><span>Fix the login bug</span><span><span class="g">| run</span></span></div><div class="f t"><span class="g">●</span> Read   <span class="w">auth/session.ts</span>
+<span class="g">●</span> Update <span class="w">auth/session.ts</span>
+<span class="m">   41   const ttl = config.ttl</span>
+<span class="r">   42 - if (now > s.created + ttl) return s</span>
+<span class="g">   42 + if (now > s.created + ttl) return null</span>
+<span class="m">   43   return refresh(s)</span>
+
+<span class="g">●</span> Run    <span class="w">npm test -- session</span>
+<span class="m">   14 passed, 0 failed</span>
+
+The expiry check returned the old session.
+It now returns null, so the user signs in again.
+
+<span class="a">&gt;</span> <span class="cur"></span></div></div><div class="col p " style="flex:1"><div class="h "><span>auth/session.ts</span><span>line 42</span></div><div class="f t"><span class="m">38  export function read(id: string) {
+39    const s = store.get(id)
+40    if (!s) return null
+41    const ttl = config.ttl</span>
+<span style="background:#3A1E26;display:block" class="r">42 -  if (now > s.created + ttl) return s</span><span style="background:#17301F;display:block" class="g">42 +  if (now > s.created + ttl) return null</span><span class="m">43    return refresh(s)
+44  }</span></div></div></div></div>

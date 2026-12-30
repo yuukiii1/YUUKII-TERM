@@ -38,7 +38,14 @@ fn first(text: str, max: u64) -> str {
     short
 }
 
-/// The bar has room for 10 characters.
+/// The last part of a folder path, for the list and the bar.
+fn folder_of(path: str) -> str {
+    let windows = try { std.text.rsplit_once(path, "\\")?.after } catch { std.NotFound => path }
+    let last = try { std.text.rsplit_once(windows, "/")?.after } catch { std.NotFound => windows }
+    first(if last.len() > 0u64 { last } else { path }, 22u64)
+}
+
+/// A short form of the context.
 fn tab_title(context: str) -> str { first(context, 10u64) }
 
 /// Starts profile `i`. `pwsh` falls back to Windows PowerShell.

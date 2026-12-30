@@ -20,3 +20,8 @@ test "each shell has its own icon, and none without a Nerd Font" {
     assert profile_icon(0u64, true) != profile_icon(3u64, true)
     assert profile_icon(3u64, false) == ""
 }
+
+test "a folder is named by its last part" {
+    assert folder_of("D:\\Code\\yuukii") == "yuukii"
+    assert folder_of("/home/me/app") == "app"
+}
