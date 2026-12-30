@@ -1,6 +1,8 @@
 namespace yuukii
 
-pub const THEME_COUNT: u64 = 40u64
+pub const THEME_COUNT: u64 = 41u64
+/// The start theme.
+pub const OPTION_B: u64 = 40u64
 
 /// Colors of one theme, as 0xRRGGBB.
 struct Palette {
@@ -89,6 +91,10 @@ fn readable(c: u32, bg: u32, surface: u32, light: bool) -> u32 {
 }
 
 fn palette(i: u64) -> Palette {
+    // The colors of the chosen mockup, docs/design/b.html, exactly.
+    if i % THEME_COUNT == OPTION_B {
+        return Palette { name: "yuukii", light: false, bg: 0x101114u32, surface: 0x181A1Fu32, text: 0xE8E9EDu32, muted: 0x9A9FAAu32, accent: 0x7AA2F7u32, second: 0xBB9AF7u32, added: 0x5FD38Du32, removed: 0xF7768Eu32, warning: 0xE5C07Bu32 }
+    }
     let s = seed(i)
     let light = s.light
     let bg = if light { mix(0xFAFAF7u32, s.primary, 2u32) } else { mix(0x0D0E11u32, s.primary, 4u32) }

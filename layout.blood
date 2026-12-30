@@ -4,10 +4,10 @@ pub const NAV_H: f32 = 28.0
 /// The line above the work area and above the code panel.
 pub const HEAD_H: f32 = 20.0
 /// The list of panes on the left.
-pub const LIST_W: f32 = 232.0
+pub const LIST_W: f32 = 252.0
 /// The folded sidebar: a rail of numbers and icons.
 pub const RAIL_W: f32 = 48.0
-pub const GAP: f32 = 1.0
+pub const GAP: f32 = 0.0
 /// A narrower window has no room for the code panel.
 pub const CODE_MIN_WIN: f32 = 900.0
 
@@ -65,7 +65,7 @@ fn code_shown(win_w: f32, on: bool) -> bool { on && win_w >= CODE_MIN_WIN }
 fn list_width(open: bool) -> f32 { if open { LIST_W } else { RAIL_W } }
 
 fn code_width(win_w: f32, list_w: f32, on: bool) -> f32 {
-    if code_shown(win_w, on) { (win_w - list_w) * 0.45 } else { 0.0 }
+    if code_shown(win_w, on) { (win_w - list_w) / 2.1 } else { 0.0 }
 }
 
 /// The active pane, header included.
@@ -75,10 +75,17 @@ fn work_rect(win_w: f32, win_h: f32, list_w: f32, code: bool) -> Rect {
     Rect { x: list_w + GAP, y: NAV_H, w: win_w - list_w - GAP - used, h: win_h - NAV_H }
 }
 
+/// Width of a bar cell: one monospace column for each character, and 10 points on each side.
+fn cell_px(text: str, cw: f32) -> f32 {
+    let n: u64 = 0u64
+    for _ in text.chars() { n += 1u64 }
+    n.to_f32() * cw + 20.0
+}
+
 /// The part below a header, where the terminal is.
 fn term_rect(r: Rect) -> Rect { Rect { x: r.x, y: r.y + HEAD_H, w: r.w, h: r.h - HEAD_H } }
 
 /// Height of one list entry: three lines, or less when many panes must fit.
 fn item_height(count: u64, list_h: f32) -> f32 {
-    if count.to_f32() * 60.0 <= list_h { 60.0 } else if count.to_f32() * 40.0 <= list_h { 40.0 } else { 22.0 }
+    if count.to_f32() * 66.0 <= list_h { 66.0 } else if count.to_f32() * 48.0 <= list_h { 48.0 } else { 22.0 }
 }

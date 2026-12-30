@@ -1,54 +1,5 @@
 namespace yuukii
 
-pub const BUCKETS: u64 = 12u64
-pub const BUCKET_NS: u64 = 500_000_000u64
-
-/// Bytes of shell output in the last 6 seconds, for the activity graph in the bar.
-struct Meter { buckets: Vec<u64>, at_ns: u64 }
-
-fn Meter.new(now: u64) -> Meter {
-    let buckets: Vec<u64> = Vec.new<u64>()
-    for _ in 0u64..BUCKETS { buckets.push(0u64) }
-    Meter { buckets: move buckets, at_ns: now }
-}
-
-fn Meter.add(mut m: Meter, bytes: u64) { m.buckets[BUCKETS - 1u64] += bytes }
-
-/// Moves the graph one step when its period ended. True when the picture changed: a flat graph stays still.
-fn Meter.roll(mut m: Meter, now: u64) -> bool {
-    if now - m.at_ns < BUCKET_NS { return false }
-    m.at_ns = now
-    let any = false
-    for i in 0u64..BUCKETS {
-        if m.buckets[i] > 0u64 { any = true }
-    }
-    for i in 0u64..BUCKETS - 1u64 { m.buckets[i] = m.buckets[i + 1u64] }
-    m.buckets[BUCKETS - 1u64] = 0u64
-    any
-}
-
-fn mark(level: u64) -> str {
-    match level {
-        0u64 => "_", 1u64 => ".", 2u64 => ":", 3u64 => "-",
-        4u64 => "=", 5u64 => "+", 6u64 => "*", _ => "#",
-    }
-}
-
-/// The graph in ASCII, one character for each bucket. Any output shows at least a dot.
-fn Meter.spark(m: Meter) -> str {
-    let top: u64 = 1024u64
-    for i in 0u64..BUCKETS {
-        if m.buckets[i] > top { top = m.buckets[i] }
-    }
-    let line = ""
-    for i in 0u64..BUCKETS {
-        let n = m.buckets[i]
-        let level = if n == 0u64 { 0u64 } else { 1u64 + n * 6u64 / top }
-        line = "${line}${mark(level)}"
-    }
-    line
-}
-
 /// The ASCII loader, shown while a shell prints.
 fn spinner(step: u64) -> str {
     match step % 4u64 { 0u64 => "|", 1u64 => "/", 2u64 => "-", _ => "\\" }
@@ -67,11 +18,53 @@ fn state_label(waits: bool, now: u64, last_ns: u64, run_since: u64) -> str {
         let s = (now - run_since) / 1_000_000_000u64
         return "run ${two(s / 60u64)}:${two(s % 60u64)}"
     }
-    let minutes = quiet / 60_000_000_000u64
-    if minutes == 0u64 { "idle" } else { "idle ${minutes}m" }
+    "idle"
 }
 
-/// PowerShell script for the code panel: the diff of the newest changed file, at most `lines` long.
-fn diff_script(lines: u64) -> str {
-    "$$ErrorActionPreference = 'SilentlyContinue'; $$n = @(git ls-files -o --exclude-standard); $$f = @(git diff HEAD --name-only --relative 2>$$null) + $$n | Where-Object { $$_ -and (Test-Path -LiteralPath $$_) } | Sort-Object { (Get-Item -LiteralPath $$_).LastWriteTime } | Select-Object -Last 1; if (-not $$f) { 'no changed files here' } else { $$f; ''; $$o = if ($$n -contains $$f) { git diff --no-index --color=always -- /dev/null $$f 2>$$null } else { git diff HEAD --color=always -U6 -- $$f 2>$$null }; $$o | Select-Object -Skip 4 -First ${lines} }"
+/// How long ago, in steps of 10 seconds, then in minutes.
+fn ago(ns: u64) -> str {
+    let s = ns / 1_000_000_000u64
+    if s < 60u64 { "${s / 10u64 * 10u64}s" } else { "${s / 60u64}m" }
+}
+
+/// A usage meter: ten marks for 100 percent.
+fn meter_bar(percent: u64) -> str {
+    let line = "["
+    for i in 0u64..10u64 { line = "${line}${if i < (percent + 5u64) / 10u64 { "#" } else { "." }}" }
+    "${line}]"
+}
+
+/// The parts of `text` between `|` marks.
+fn fields(text: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let part = ""
+    for c in text.chars() {
+        if c == '|' {
+            out.push(part.clone())
+            part = ""
+        } else {
+            std.text.push_char(mut part, c)
+        }
+    }
+    out.push(part)
+    out
+}
+
+fn percent_of(text: str) -> Option<u64> {
+    try { .Some(std.text.parse_u64(text)?) } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow { .. } => .None,
+    }
+}
+
+/// PowerShell for the code panel and the bar. It prints the newest changed file with line numbers and marked changes.
+/// The window title carries `yk:branch|added|removed|file|line|fileAdded|fileRemoved|5h%|week%`. The 5h and week numbers come from the file that claude-hud writes.
+/// It has no double quotes, so that it passes as one argument.
+fn diff_script(lines: u64, cols: u64, muted: str, add: str, del: str, add_bg: str, del_bg: str) -> str {
+    let start = "$$ErrorActionPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $$e = [string][char]27; $$b = git rev-parse --abbrev-ref HEAD 2>$$null; $$a = 0; $$d = 0; foreach ($$s in @(git diff HEAD --numstat 2>$$null)) { $$p = $$s.Split([char]9); if ($$p[0] -match '^[0-9]') { $$a += [int]$$p[0]; $$d += [int]$$p[1] } }; $$n = @(git ls-files -o --exclude-standard); $$f = @(git diff HEAD --name-only --relative 2>$$null) + $$n | Where-Object { $$_ -and (Test-Path -LiteralPath $$_) } | Sort-Object { (Get-Item -LiteralPath $$_).LastWriteTime } | Select-Object -Last 1; "
+    let read = "$$r = @(); $$at = -1; $$line = 0; $$fa = 0; $$fd = 0; if ($$f) { $$raw = if ($$n -contains $$f) { git diff --no-index -U99999 -- /dev/null $$f 2>$$null } else { git diff HEAD -U99999 -- $$f 2>$$null }; $$in = $$false; $$o = 0; $$w = 0; foreach ($$l in @($$raw)) { if ($$l -match '^@@ -([0-9]+)[^+]*[+]([0-9]+)') { $$o = [int]$$Matches[1]; $$w = [int]$$Matches[2]; $$in = $$true; continue }; if (-not $$in -or -not $$l) { continue }; $$t = $$l.Substring(1).Replace([string][char]9, '    ') -replace '[\\x00-\\x1F\\x7F]', ''; $$k = $$l[0]; "
+    let mark = "if ($$k -eq '+' -or $$k -eq '-') { if ($$at -lt 0) { $$at = $$r.Count; $$line = [Math]::Max($$w, 1) }; if ($$k -eq '+') { $$num = $$w; $$w++; $$fa++; $$c = '38;2;${add};48;2;${add_bg}' } else { $$num = $$o; $$o++; $$fd++; $$c = '38;2;${del};48;2;${del_bg}' }; $$r += $$e + '[' + $$c + 'm' + ('{0,2} {1}{2}' -f $$num, $$k, $$t).PadRight(${cols}) + $$e + '[0m' } elseif ($$k -eq ' ') { $$r += $$e + '[38;2;${muted}m' + ('{0,2}  {1}' -f $$w, $$t) + $$e + '[0m'; $$w++; $$o++ } } }; "
+    let usage = "$$u5 = ''; $$u7 = ''; $$h = Join-Path $$HOME '.claude\\plugins\\claude-hud\\usage.json'; if ((Test-Path $$h) -and (Get-Item $$h).LastWriteTime -gt (Get-Date).AddHours(-1)) { $$j = Get-Content -Raw $$h | ConvertFrom-Json; if ($$null -ne $$j.five_hour.used_percentage) { $$u5 = [int]$$j.five_hour.used_percentage }; if ($$null -ne $$j.seven_day.used_percentage) { $$u7 = [int]$$j.seven_day.used_percentage } }; "
+    let show = "[Console]::Write($$e + ']0;yk:' + (@($$b, $$a, $$d, $$f, $$line, $$fa, $$fd, $$u5, $$u7) -join '|') + [char]7); if (-not $$f) { 'no changed files here' } elseif (-not $$r.Count) { 'no text to show' } else { $$r | Select-Object -Skip ([Math]::Max(0, $$at - 4)) -First ${lines} }"
+    "${start}${read}${mark}${usage}${show}"
 }
