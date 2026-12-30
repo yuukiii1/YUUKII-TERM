@@ -5,9 +5,13 @@ test "profile names wrap" {
     assert profile_name(2u64) == "bash"
 }
 
-test "a tab title is the short last part of a path" {
-    assert tab_title("C:\\Program Files\\PowerShell\\7\\pwsh.exe") == "pwsh"
-    assert tab_title("UCRT64:/d/Code/yuukii") == "yuukii"
-    assert tab_title("vim") == "vim"
-    assert tab_title("a very long program title") == "a very lon"
+test "the context of a pane is the program title, or the program name" {
+    assert context_of("C:\\Program Files\\PowerShell\\7\\pwsh.exe") == "pwsh"
+    assert context_of("C:\\Windows\\system32\\cmd.exe - ping host") == "ping host"
+    assert context_of("git log origin/main") == "git log origin/main"
+}
+
+test "the bar shows the first 10 characters of the context" {
+    assert tab_title("Fix the login bug") == "Fix the lo"
+    assert tab_title("pwsh") == "pwsh"
 }

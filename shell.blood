@@ -7,20 +7,33 @@ fn profile_name(i: u64) -> str {
     match i % PROFILE_COUNT { 0u64 => "pwsh", 1u64 => "cmd", 2u64 => "bash", _ => "wsl" }
 }
 
-/// A program title is often a path. The bar shows its last part without `.exe`, at most 10 characters.
-fn tab_title(title: str) -> str {
-    let windows = try { std.text.rsplit_once(title, "\\")?.after } catch { std.NotFound => title }
-    let last = try { std.text.rsplit_once(windows, "/")?.after } catch { std.NotFound => windows }
-    let name = try { std.text.rsplit_once(last, ".exe")?.before } catch { std.NotFound => last }
+/// What a pane is doing, from the title its program set. A program path becomes its name;
+/// `cmd` puts `cmd.exe - ` before the command that runs.
+fn context_of(title: str) -> str {
+    let text = try { std.text.rsplit_once(title, "cmd.exe - ")?.after } catch { std.NotFound => title }
+    try {
+        let path = std.text.rsplit_once(text, ".exe")?
+        if path.after.len() > 0u64 { return first(text, 80u64) }
+        let name = try { std.text.rsplit_once(path.before, "\\")?.after } catch { std.NotFound => path.before }
+        first(name, 80u64)
+    } catch {
+        std.NotFound => first(text, 80u64),
+    }
+}
+
+fn first(text: str, max: u64) -> str {
     let short = ""
     let count: u64 = 0u64
-    for c in name.chars() {
-        if count == 10u64 { break }
+    for c in text.chars() {
+        if count == max { break }
         std.text.push_char(mut short, c)
         count += 1u64
     }
     short
 }
+
+/// The bar has room for 10 characters.
+fn tab_title(context: str) -> str { first(context, 10u64) }
 
 /// Starts profile `i`. `pwsh` falls back to Windows PowerShell.
 fn spawn_profile(i: u64, size: vt.GridSize) -> Option<ui.terminal.LocalSession> needs { pty.PtySys, std.os.Libc } {

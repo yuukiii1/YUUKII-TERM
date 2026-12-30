@@ -41,19 +41,42 @@ test "focus and tab changes wrap" {
     assert l.focused() == b
 }
 
-test "panes fill the window below the bar without overlap" {
-    let left = pane_rect(0u64, 2u64, 901.0, 600.0)
-    let right = pane_rect(1u64, 2u64, 901.0, 600.0)
-    assert left.x == 0.0 && left.y == NAV_H
-    assert left.w == 450.0 && right.x == 451.0 && right.w == 450.0
-    assert left.h == 600.0 - NAV_H
+test "the main pane is left and the others halve the rest in turn" {
+    let main = pane_rect(0u64, 4u64, 901.0, 629.0)
+    let top = pane_rect(1u64, 4u64, 901.0, 629.0)
+    let left = pane_rect(2u64, 4u64, 901.0, 629.0)
+    let right = pane_rect(3u64, 4u64, 901.0, 629.0)
+    assert main.x == 0.0 && main.y == NAV_H && main.w == 450.0 && main.h == 601.0
+    assert top.x == 451.0 && top.y == NAV_H && top.w == 450.0 && top.h == 300.0
+    assert left.x == 451.0 && left.y == NAV_H + 301.0 && left.w == 224.5 && left.h == 300.0
+    assert right.x == 676.5 && right.y == left.y && right.w == 224.5 && right.h == 300.0
 }
 
-test "a split is refused when the panes would be too narrow for a shell" {
-    assert can_split(1u64, 1000.0)
-    assert !can_split(2u64, 1000.0)
-    assert can_split(3u64, 1900.0)
-    assert !can_split(4u64, 1900.0)
+test "splits go on until a pane would be too small" {
+    assert can_split(1u64, 1000.0, 620.0)
+    assert can_split(6u64, 1000.0, 620.0)
+    assert !can_split(7u64, 1000.0, 620.0)
+    assert can_split(7u64, 1920.0, 1050.0)
+    assert !can_split(8u64, 1920.0, 1050.0)
+}
+
+test "a split puts the new pane in the main place and keeps the order" {
+    let l = Layout.new()
+    let a = l.split()
+    let b = l.split()
+    assert l.visible(0u64) == b && l.visible(1u64) == a && l.visible(2u64) == 0u64
+    assert l.focused() == b
+}
+
+test "promote swaps a side pane with the main pane" {
+    let l = Layout.new()
+    let a = l.split()
+    let b = l.split()
+    l.promote(2u64)
+    assert l.visible(0u64) == 0u64 && l.visible(1u64) == a && l.visible(2u64) == b
+    assert l.focused() == 0u64
+    l.promote(9u64)
+    assert l.visible(0u64) == 0u64
 }
 
 test "a tab keeps its key when an earlier tab closes" {

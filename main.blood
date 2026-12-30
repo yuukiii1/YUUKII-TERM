@@ -4,7 +4,7 @@ const FONT_PT: f32 = 14.0
 const WIN_W: f32 = 1000.0
 const WIN_H: f32 = 620.0
 
-struct Pane { id: u64, state: ui.terminal.PaneState, title: str }
+struct Pane { id: u64, state: ui.terminal.PaneState, context: str }
 
 /// What a click in the bar asks for.
 @derive(Copy)
@@ -75,6 +75,49 @@ fn cell(mut v: ui.View<Msg>, key: str, text: str, w: f32, st: ui.StyleId) {
     }
 }
 
+/// Pane `i` of the spiral in a box of `w` by `h`, with the panes after it beside or below it.
+/// The boxes are the same as `pane_rect` gives.
+fn tiles(app: App, mut v: ui.View<Msg>, i: u64, w: f32, h: f32) {
+    let n = app.layout.pane_count()
+    if i + 1u64 == n {
+        tile(app, mut v, i, w, h)
+        return
+    }
+    if i % 2u64 == 0u64 {
+        let half = (w - PANE_GAP) / 2.0
+        v.row("across${i}", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, gap: PANE_GAP }) { mut v =>
+            tile(app, mut v, i, half, h)
+            tiles(app, mut v, i + 1u64, half, h)
+        }
+    } else {
+        let half = (h - PANE_GAP) / 2.0
+        v.col("down${i}", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, gap: PANE_GAP }) { mut v =>
+            tile(app, mut v, i, w, half)
+            tiles(app, mut v, i + 1u64, w, half)
+        }
+    }
+}
+
+/// One pane: the header with its context, then the terminal.
+fn tile(app: App, mut v: ui.View<Msg>, i: u64, w: f32, h: f32) {
+    let p = palette(app.theme)
+    let glide: ui.Transition = ui.Transition.Curve(motion.SETTLE.enter)
+    let id = app.layout.visible(i)
+    let focused = id == app.layout.focused()
+    let line = if app.layout.pane_count() > 1u64 && focused { p.accent } else { p.surface }
+    let edge = v.style(ui.Style { border: .Some(ink(line)), border_w: 1.0, clip_children: true, animate: true, transition: glide, fade_enter: true, enter_dy: 18.0 })
+    let head = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(if focused { p.accent } else { p.muted })), font: ui.Font { face: app.face, size_pt: 12.0, explicit_face: true }, clip_children: true })
+    if find(app, id) is .Some(k) {
+        v.col("pane${id}", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: edge }) { mut v =>
+            v.spring_size()
+            v.row("head", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: HEAD_H }, style: head, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                v.text("t", "# ${app.panes[k].context}", head)
+            }
+            ui.terminal.view_pane(app.panes[k].state, mut v)
+        }
+    }
+}
+
 /// The bar is text only, like the bar of a Linux window manager: square cells and ASCII.
 fn draw(app: App, mut v: ui.View<Msg>) {
     let p = palette(app.theme)
@@ -89,8 +132,6 @@ fn draw(app: App, mut v: ui.View<Msg>) {
     let tab_off = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.bg)), color: .Some(ink(p.muted)), font: mono, animate: true, transition: glide, fade_enter: true, fade_exit: true, enter_dy: -14.0 })
     let x_on = v.style(ui.Style { color: .Some(ink(p.bg)), hover_bg: .Some(ink(p.bg)), hover_color: .Some(ink(p.removed)), font: mono, animate: true, transition: glide })
     let x_off = v.style(ui.Style { color: .Some(ink(p.muted)), hover_bg: .Some(ink(p.removed)), hover_color: .Some(ink(p.bg)), font: mono, animate: true, transition: glide })
-    let ring = v.style(ui.Style { border: .Some(ink(p.accent)), border_w: 1.0, clip_children: true, animate: true, transition: glide, fade_enter: true, enter_dy: 18.0 })
-    let plain = v.style(ui.Style { border: .Some(ink(p.surface)), border_w: 1.0, clip_children: true, animate: true, transition: glide, fade_enter: true, enter_dy: 18.0 })
     let pane_h = app.win_h - NAV_H
     let tabs = app.layout.tab_count()
     let tw = tab_width(tabs, app.win_w)
@@ -103,7 +144,7 @@ fn draw(app: App, mut v: ui.View<Msg>) {
                 let st = if active { tab_on } else { tab_off }
                 let key = app.layout.tab_key(t)
                 let title = match find(app, app.layout.tab_focus(t)) {
-                    .Some(k) => app.panes[k].title,
+                    .Some(k) => tab_title(app.panes[k].context),
                     .None => "shell",
                 }
                 v.row("tab${key}", ui.Box { w: ui.Sizing.Fixed { pt: tw }, h: ui.Sizing.Fixed { pt: NAV_H }, style: st, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
@@ -136,20 +177,7 @@ fn draw(app: App, mut v: ui.View<Msg>) {
             }
             cell(mut v, "clock", app.clock, 64.0, bar)
         }
-        v.row("panes", ui.Box { h: ui.Sizing.Fixed { pt: pane_h }, gap: PANE_GAP }) { mut v =>
-            let n = app.layout.pane_count()
-            for i in 0u64..n {
-                let id = app.layout.visible(i)
-                let r = pane_rect(i, n, app.win_w, app.win_h)
-                let edge = if n > 1u64 && id == app.layout.focused() { ring } else { plain }
-                if find(app, id) is .Some(k) {
-                    v.col("pane${id}", ui.Box { w: ui.Sizing.Fixed { pt: r.w }, h: ui.Sizing.Fixed { pt: r.h }, style: edge }) { mut v =>
-                        v.spring_size()
-                        ui.terminal.view_pane(app.panes[k].state, mut v)
-                    }
-                }
-            }
-        }
+        tiles(app, mut v, 0u64, app.win_w, pane_h)
     }
 }
 
@@ -190,13 +218,13 @@ fn metrics_for(sh: ui.Window, face: u8, pt: f32, headless: bool) -> ui.terminal.
     ui.terminal.CellMetrics { cell_w, cell_h, ascent, descent, pad_x: 8.0, pad_y: 6.0, scale_factor }
 }
 
-/// Starts a shell for pane `id`. PowerShell 7 first, then Windows PowerShell.
 /// The prompt for shells in Yuukii only: `@` marks a folder whose repository has a remote.
+/// The last command becomes the title, so the pane header names it. `Clear-Host` removes the profile's start-up text.
 /// It runs after the user's profile, and it has no double quotes so that it passes as one argument.
-pub const PROMPT: str = "function global:prompt { $$c = $$global:LASTEXITCODE; $$m = ''; if (git remote 2>$$null) { $$m = '@ ' }; $$global:LASTEXITCODE = $$c; $$e = [char]27; $$e + '[36m' + $$m + $$e + '[0m' + $$PWD.Path + '> ' }"
+pub const PROMPT: str = "function global:prompt { $$c = $$global:LASTEXITCODE; $$m = ''; if (git remote 2>$$null) { $$m = '@ ' }; $$h = Get-History -Count 1; $$Host.UI.RawUI.WindowTitle = if ($$h) { $$h.CommandLine } else { Split-Path -Leaf $$PWD.Path }; $$global:LASTEXITCODE = $$c; $$e = [char]27; $$e + '[36m' + $$m + $$e + '[0m' + $$PWD.Path + '> ' }; Clear-Host"
 
 fn start_pane(app: App, id: u64, mut shells: Vec<ui.terminal.LocalSession>) -> Option<Pane> needs { pty.PtySys, std.os.Libc } {
-    let r = pane_rect(0u64, app.layout.pane_count(), app.win_w, app.win_h)
+    let r = term_rect(pane_rect(0u64, app.layout.pane_count(), app.win_w, app.win_h))
     let size = app.metrics.grid_for(r.w, r.h)
     match move spawn_profile(app.profile, size) {
         .Some(session) => {
@@ -206,7 +234,7 @@ fn start_pane(app: App, id: u64, mut shells: Vec<ui.terminal.LocalSession>) -> O
             state.copy_on_select = true
             apply_theme(mut state, app.theme)
             shells.push(move session)
-            .Some(Pane { id, state: move state, title: profile_name(app.profile) })
+            .Some(Pane { id, state: move state, context: profile_name(app.profile) })
         }
         .None => .None,
     }
@@ -217,7 +245,7 @@ fn relayout(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, now: u64, m
     let n = app.layout.pane_count()
     for i in 0u64..n {
         let id = app.layout.visible(i)
-        let r = pane_rect(i, n, app.win_w, app.win_h)
+        let r = term_rect(pane_rect(i, n, app.win_w, app.win_h))
         if find(app, id) is .Some(k) {
             app.panes[k].state.handle_input(.Resize { width_pt: r.w, height_pt: r.h }, now, mut actions)
             app.panes[k].state.handle_input(.Focus(id == app.layout.focused()), now, mut actions)
@@ -237,8 +265,11 @@ fn flush(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, k: u64, now: u
                 .ResizePty { size, pixels } => try { shells[k].resize(size, pixels)? } catch { std.sys.IoError { .. } => {} },
                 .CopyText(t) => { let _ = sh.clipboard_write(t) }
                 .RequestPaste => paste = true,
-                .TitleChanged(t) => app.panes[k].title = tab_title(t),
-                .Bell => app.notice = "bell in ${app.panes[k].title}",
+                .TitleChanged(t) => {
+                    app.panes[k].context = context_of(t)
+                    app.dirty = true
+                }
+                .Bell => app.notice = "bell in ${tab_title(app.panes[k].context)}",
                 _ => {}
             }
         }
@@ -301,16 +332,19 @@ fn run_command(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, cmd: Cmd
             let id = app.layout.new_tab()
             add_pane(mut app, mut shells, id, mut sh)
         }
-        .Split => if can_split(app.layout.pane_count(), app.win_w) {
+        .Split => if can_split(app.layout.pane_count(), app.win_w, app.win_h) {
             let id = app.layout.split()
             add_pane(mut app, mut shells, id, mut sh)
         } else {
-            app.notice = "no room: make the window wider"
+            app.notice = "no room: make the window larger"
         },
         .Close => if !close_pane(mut app, mut shells, app.layout.focused(), mut sh) { return false },
         .NextTab => app.layout.next_tab(),
         .FocusLeft => app.layout.move_focus(false),
         .FocusRight => app.layout.move_focus(true),
+        .Promote => for p in 0u64..app.layout.pane_count() {
+            if app.layout.visible(p) == app.layout.focused() { app.layout.promote(p) }
+        },
         .NextTheme => {
             app.theme = (app.theme + 1u64) % THEME_COUNT
             for k in 0u64..app.panes.len() { apply_theme(mut app.panes[k].state, app.theme) }
@@ -453,10 +487,20 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             }
             let n = app.layout.pane_count()
             if ev.kind == ui.engine.EV_DOWN {
+                // A click on a side pane brings it to the main place. The shell does not get that click.
+                let hit: Option<u64> = .None
                 for p in 0u64..n {
                     let r = pane_rect(p, n, app.win_w, app.win_h)
-                    if ptr_x >= r.x && ptr_x < r.x + r.w && app.layout.visible(p) != app.layout.focused() {
-                        app.layout.focus_visible(p)
+                    if ptr_x >= r.x && ptr_x < r.x + r.w && ptr_y >= r.y && ptr_y < r.y + r.h { hit = .Some(p) }
+                }
+                if hit is .Some(p) {
+                    if p > 0u64 {
+                        app.layout.promote(p)
+                        relayout(mut app, mut shells, t, mut actions, mut sh)
+                        continue
+                    }
+                    if app.layout.focused() != app.layout.visible(0u64) {
+                        app.layout.focus_visible(0u64)
                         relayout(mut app, mut shells, t, mut actions, mut sh)
                     }
                 }
@@ -466,6 +510,7 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             for p in 0u64..n {
                 if app.layout.visible(p) == id { r = pane_rect(p, n, app.win_w, app.win_h) }
             }
+            r = term_rect(r)
             if find(app, id) is .Some(k) {
                 let local = if pointer {
                     ui.engine.HostEvent { a: ev.a - (r.x * 16.0).to_i32(), b: ev.b - (r.y * 16.0).to_i32(), ..ev }

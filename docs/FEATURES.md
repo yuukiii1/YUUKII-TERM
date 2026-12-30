@@ -7,7 +7,8 @@ State on 2026-12-30. "Done" means built. "Tested" says if it was checked in a re
 |---|---|---|---|
 | Tabs, close icon, new tab button | both | done | yes |
 | Side by side split panes | both | done | yes |
-| Stacked and nested split panes | Tabby, tmux | next | |
+| Nested split panes (spiral); click brings a pane to the main place | Tabby, tmux | done | yes |
+| Header on each pane with its context | Yuukii | done | yes |
 | Themes, switch at run time | both | done (3 themes) | yes |
 | Theme files, custom colors, background opacity | both | next | |
 | Shell profiles: PowerShell, cmd, Git Bash, WSL | Tabby | done | WSL not tested |

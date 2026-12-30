@@ -5,8 +5,11 @@ pub const TAB_W: f32 = 144.0
 pub const TAB_MIN_W: f32 = 64.0
 /// Room that the other bar modules need beside the tabs.
 pub const NAV_SIDE_W: f32 = 640.0
-/// PowerShell warns below 50 columns, which is about this width.
-pub const MIN_PANE_W: f32 = 440.0
+/// The smallest side pane. A click brings it to the main place, so it can be small.
+pub const MIN_PANE_W: f32 = 100.0
+pub const MIN_PANE_H: f32 = 72.0
+/// The line above each terminal that says what the pane is doing.
+pub const HEAD_H: f32 = 18.0
 pub const PANE_GAP: f32 = 1.0
 
 struct Tab { key: u64, ids: Vec<u64>, focus: u64 }
@@ -51,9 +54,24 @@ fn Layout.split(mut l: Layout) -> u64 {
     let id = l.next_id
     l.next_id += 1u64
     let a = l.active
-    l.tabs[a].ids.push(id)
-    l.tabs[a].focus = l.tabs[a].ids.len() - 1u64
+    // The new pane takes the main place (index 0), so its shell starts large.
+    let ids: Vec<u64> = Vec.new<u64>()
+    ids.push(id)
+    for p in 0u64..l.tabs[a].ids.len() { ids.push(l.tabs[a].ids[p]) }
+    l.tabs[a].ids = move ids
+    l.tabs[a].focus = 0u64
     id
+}
+
+/// Swaps visible pane `i` with the main pane and gives it the keyboard.
+fn Layout.promote(mut l: Layout, i: u64) {
+    let a = l.active
+    if i >= l.tabs[a].ids.len() { return }
+    let main = l.tabs[a].ids[0u64]
+    let picked = l.tabs[a].ids[i]
+    l.tabs[a].ids[0u64] = picked
+    l.tabs[a].ids[i] = main
+    l.tabs[a].focus = 0u64
 }
 
 fn Layout.new_tab(mut l: Layout) -> u64 {
@@ -102,15 +120,37 @@ fn Layout.next_tab(mut l: Layout) {
     l.active = (l.active + 1u64) % l.tabs.len()
 }
 
-/// Rectangle of pane `i` of `n` side by side panes, below the bar.
+/// Rectangle of pane `i` of `n`, below the bar. A spiral: pane 0 takes the left half,
+/// each next pane takes half of the rest (top, then left, then top), the last takes all of the rest.
 fn pane_rect(i: u64, n: u64, win_w: f32, win_h: f32) -> Rect {
-    let w = (win_w - PANE_GAP * (n - 1u64).to_f32()) / n.to_f32()
-    Rect { x: i.to_f32() * (w + PANE_GAP), y: NAV_H, w, h: win_h - NAV_H }
+    let x: f32 = 0.0
+    let y: f32 = NAV_H
+    let w = win_w
+    let h = win_h - NAV_H
+    let k = 0u64
+    while k < i && k + 1u64 < n {
+        if k % 2u64 == 0u64 {
+            w = (w - PANE_GAP) / 2.0
+            x = x + w + PANE_GAP
+        } else {
+            h = (h - PANE_GAP) / 2.0
+            y = y + h + PANE_GAP
+        }
+        k += 1u64
+    }
+    if i + 1u64 < n {
+        if i % 2u64 == 0u64 { w = (w - PANE_GAP) / 2.0 } else { h = (h - PANE_GAP) / 2.0 }
+    }
+    Rect { x, y, w, h }
 }
 
-/// Whether `n` panes can become `n + 1` and each stays wide enough.
-fn can_split(n: u64, win_w: f32) -> bool {
-    pane_rect(0u64, n + 1u64, win_w, 0.0).w >= MIN_PANE_W
+/// The part of a pane below its header, where the terminal is.
+fn term_rect(r: Rect) -> Rect { Rect { x: r.x, y: r.y + HEAD_H, w: r.w, h: r.h - HEAD_H } }
+
+/// Whether `n` panes can become `n + 1` and the smallest one stays usable.
+fn can_split(n: u64, win_w: f32, win_h: f32) -> bool {
+    let last = pane_rect(n, n + 1u64, win_w, win_h)
+    last.w >= MIN_PANE_W && last.h >= MIN_PANE_H
 }
 
 fn tab_width(tabs: u64, win_w: f32) -> f32 {
