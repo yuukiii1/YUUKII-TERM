@@ -61,7 +61,7 @@ fn two(n: u64) -> str { "${if n < 10u64 { "0" } else { "" }}${n}" }
 
 /// The state line of a pane in the list. A bell means that the program waits for you.
 fn state_label(waits: bool, now: u64, last_ns: u64, run_since: u64) -> str {
-    if waits { return "! WAITS" }
+    if waits { return "WAITS" }
     let quiet = now - last_ns
     if quiet < QUIET_NS {
         let s = (now - run_since) / 1_000_000_000u64

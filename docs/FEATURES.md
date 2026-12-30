@@ -9,7 +9,8 @@ State on 2026-12-30. "Done" means built. "Tested" says if it was checked in a re
 | Split panes | both | removed: the new design shows one pane at a time | |
 | State of each pane (run, waits, idle) from output and bell | Yuukii | done | bell from a command yes; Claude Code no |
 | Code panel with the diff of the newest changed file | Yuukii | done, for git folders | yes |
-| Themes, switch at run time | both | done (3 themes) | yes |
+| Themes, switch at run time | both | done (40 themes, grid picker) | yes |
+| Sidebar that folds to a rail | cmux, Tabby | done | yes |
 | Theme files, custom colors, background opacity | both | next | |
 | Shell profiles: PowerShell, cmd, Git Bash, WSL | Tabby | done | WSL not tested |
 | Custom shell profiles from a file | Tabby | next | |

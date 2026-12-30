@@ -16,9 +16,8 @@ test "the bar shows the first 10 characters of the context" {
     assert tab_title("pwsh") == "pwsh"
 }
 
-test "each shell has its own icon, and none without a Nerd Font" {
-    assert profile_icon(0u64, true) != profile_icon(3u64, true)
-    assert profile_icon(3u64, false) == ""
+test "each shell has its own icon" {
+    assert profile_icon(0u64) == "⌘" && profile_icon(3u64) == "♟"
 }
 
 test "a folder is named by its last part" {

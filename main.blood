@@ -18,7 +18,7 @@ struct Pane {
 
 /// What a click outside the work area asks for.
 @derive(Copy)
-enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting }
+enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64) }
 
 /// The draw model. The shell sessions are linear, so `draw` cannot hold them: they sit in a separate list at the same index as `panes`.
 struct App {
@@ -42,9 +42,10 @@ struct App {
     headless: bool,
     user: str,
     host: str,
-    /// The open section under the app name: 0 none, 2 account, 3 settings, 4 zoom.
+    /// The open section under the app name: 0 none, 2 account, 3 settings, 4 zoom, 5 themes (in settings).
     menu: u64,
     code_on: bool,
+    side_on: bool,
     code: ui.terminal.PaneState,
     code_stale: bool,
 }
@@ -67,6 +68,7 @@ fn apply_theme(mut state: ui.terminal.PaneState, index: u64) {
     t.ansi[2u64] = vt_rgb(p.added)
     t.ansi[3u64] = vt_rgb(p.warning)
     t.ansi[4u64] = vt_rgb(p.accent)
+    t.ansi[5u64] = vt_rgb(p.second)
     let kind = if p.light { ui.terminal.ThemeKind.Light } else { ui.terminal.ThemeKind.Dark }
     state.set_custom_theme(move t, kind)
     // Programs pick their own text colors. On a light background, lift the pale ones to a readable contrast.
@@ -123,13 +125,29 @@ fn entry(app: App, mut v: ui.View<Msg>, i: u64, h: f32) {
                 }
                 v.row("close", ui.Box { w: ui.Sizing.Fixed { pt: 18.0 }, h: ui.Sizing.Fixed { pt: 18.0 }, style: x, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
                     v.on_click(.Close(i))
-                    v.text("x", "x", x)
+                    v.text("x", "×", x)
                 }
             }
             if h >= 40.0 {
-                v.text("state", "  ${if running { spinner(app.step) } else { "" }} ${app.panes[k].status}", state)
+                v.text("state", "  ${if app.panes[k].waits { "⚠" } else if running { spinner(app.step) } else { "○" }} ${app.panes[k].status}", state)
             }
-            if h >= 60.0 { v.text("note", "   ${folder_of(app.panes[k].cwd)}", note) }
+            if h >= 60.0 { v.text("note", "  ▱ ${folder_of(app.panes[k].cwd)}", note) }
+        }
+    }
+}
+
+/// One entry of the folded sidebar: number and icon, in the color of its state.
+fn rail_entry(app: App, mut v: ui.View<Msg>, i: u64) {
+    let p = palette(app.theme)
+    let id = app.layout.id_at(i)
+    let on = i == app.layout.active
+    if find(app, id) is .Some(k) {
+        let tone = if app.panes[k].waits { p.warning } else if std.text.starts_with(app.panes[k].status, "run") { p.added } else { p.muted }
+        let st = v.style(ui.Style { bg: .Some(ink(if on { p.bg } else { p.surface })), hover_bg: .Some(ink(p.bg)), border: .Some(ink(if on { p.accent } else if app.panes[k].waits { p.warning } else { p.surface })), border_w: 1.0, color: .Some(ink(tone)), font: ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }, clip_children: true, animate: true, fade_enter: true })
+        v.row("rail${id}", ui.Box { w: ui.Sizing.Fixed { pt: RAIL_W }, h: ui.Sizing.Fixed { pt: 32.0 }, style: st, gap: 4.0, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+            v.on_click(.Select(i))
+            v.text("n", "${i + 1u64}", st)
+            v.text("i", app.panes[k].icon, st)
         }
     }
 }
@@ -151,25 +169,26 @@ fn menu(app: App, mut v: ui.View<Msg>) {
     let tab = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.accent)), color: .Some(ink(p.muted)), hover_color: .Some(ink(p.bg)), font: mono, animate: true })
     let open = v.style(ui.Style { bg: .Some(ink(p.accent)), color: .Some(ink(p.bg)), font: mono, animate: true })
     let w = LIST_W
+    let settings = app.menu == 3u64 || app.menu == 5u64
     v.row("sections", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: 24.0 } }) { mut v =>
-        section(mut v, "account", 2u64, 84.0, if app.menu == 2u64 { open } else { tab })
-        section(mut v, "settings", 3u64, 88.0, if app.menu == 3u64 { open } else { tab })
-        section(mut v, "zoom", 4u64, 60.0, if app.menu == 4u64 { open } else { tab })
+        section(mut v, "♙ account", 2u64, 82.0, if app.menu == 2u64 { open } else { tab })
+        section(mut v, "⚙ settings", 3u64, 90.0, if settings { open } else { tab })
+        section(mut v, "⌕ zoom", 4u64, 60.0, if app.menu == 4u64 { open } else { tab })
     }
     if app.menu == 2u64 {
-        choice(app, mut v, "who", "${app.user}@${app.host}", w, .Section(2u64))
-        choice(app, mut v, "local", "local user, no sign-in", w, .Section(2u64))
+        choice(app, mut v, "who", "♙ ${app.user}@${app.host}", w, .Section(2u64))
+        choice(app, mut v, "local", "ⓘ local user, no sign-in", w, .Section(2u64))
     }
-    if app.menu == 3u64 {
-        choice(app, mut v, "theme", "theme: ${p.name}", w, .NextTheme)
-        choice(app, mut v, "motion", "animations: ${if app.motion { "on" } else { "off" }}", w, .Motion)
-        choice(app, mut v, "code", "code panel: ${if app.code_on { "on" } else { "off" }}", w, .CodePanel)
-        choice(app, mut v, "shell", "new shells: ${profile_name(app.profile)}", w, .NextShell)
+    if settings {
+        choice(app, mut v, "theme", "◈ theme: ${p.name}  ${if app.menu == 5u64 { "<" } else { ">" }}", w, .Themes)
+        choice(app, mut v, "motion", "◐ animations: ${if app.motion { "on" } else { "off" }}", w, .Motion)
+        choice(app, mut v, "code", "⟨⟩ code panel: ${if app.code_on { "on" } else { "off" }}", w, .CodePanel)
+        choice(app, mut v, "shell", "⌥ new shells: ${profile_name(app.profile)}", w, .NextShell)
     }
     if app.menu == 4u64 {
-        choice(app, mut v, "in", "larger     Ctrl+=", w, .ZoomIn)
-        choice(app, mut v, "out", "smaller    Ctrl+-", w, .ZoomOut)
-        choice(app, mut v, "reset", "reset      Ctrl+0", w, .ZoomReset)
+        choice(app, mut v, "in", "+ larger     Ctrl+=", w, .ZoomIn)
+        choice(app, mut v, "out", "− smaller    Ctrl+-", w, .ZoomOut)
+        choice(app, mut v, "reset", "↻ reset      Ctrl+0", w, .ZoomReset)
     }
 }
 
@@ -177,6 +196,37 @@ fn section(mut v: ui.View<Msg>, name: str, id: u64, w: f32, st: ui.StyleId) {
     v.row(name, ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: 24.0 }, style: st, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
         v.on_click(.Section(id))
         v.text("t", name, st)
+    }
+}
+
+/// Every theme at once, each cell in its own colors. It covers the work area while the picker is open.
+fn themes(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
+    let now = palette(app.theme)
+    let page = v.style(ui.Style { bg: .Some(ink(now.bg)), border: .Some(ink(now.accent)), border_w: 1.0, color: .Some(ink(now.muted)), font: mono, clip_children: true, fade_enter: true })
+    let cols: u64 = if w >= 720.0 { 4u64 } else if w >= 540.0 { 3u64 } else { 2u64 }
+    let cell_w = (w - 16.0) / cols.to_f32()
+    let rows = (THEME_COUNT + cols - 1u64) / cols
+    v.col("themes", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: page, pad: ui.Insets.xy(8.0, 6.0), gap: 2.0 }) { mut v =>
+        v.text("title", "◈ ${THEME_COUNT} themes. Click one. Esc closes.", page)
+        for r in 0u64..rows {
+            v.row("r${r}", ui.Box { h: ui.Sizing.Fixed { pt: 26.0 } }) { mut v =>
+                for c in 0u64..cols {
+                    let i = r * cols + c
+                    if i < THEME_COUNT {
+                        let p = palette(i)
+                        let st = v.style(ui.Style { bg: .Some(ink(p.bg)), hover_bg: .Some(ink(p.surface)), border: .Some(ink(if i == app.theme { p.accent } else { p.bg })), border_w: 1.0, color: .Some(ink(p.accent)), font: mono, clip_children: true, animate: true })
+                        let second = v.style(ui.Style { color: .Some(ink(p.second)), font: mono })
+                        v.row("t${i}", ui.Box { w: ui.Sizing.Fixed { pt: cell_w }, h: ui.Sizing.Fixed { pt: 26.0 }, style: st, gap: 6.0, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                            v.on_click(.Theme(i))
+                            v.text("a", if i == app.theme { "●" } else { "○" }, st)
+                            v.text("b", "■", second)
+                            v.text("n", p.name, st)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -205,48 +255,59 @@ fn draw(app: App, mut v: ui.View<Msg>) {
     let icon = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.accent)), color: .Some(ink(p.text)), hover_color: .Some(ink(p.bg)), font: ui.Font { face: app.face, size_pt: 18.0, explicit_face: true }, animate: true, transition: glide })
     let warn = v.style(ui.Style { color: .Some(ink(p.warning)), font: mono, fade_enter: true, fade_exit: true })
     let alert = v.style(ui.Style { bg: .Some(ink(p.warning)), color: .Some(ink(p.bg)), font: mono, fade_enter: true, fade_exit: true, animate: true, transition: glide })
-    let w = work_rect(app.win_w, app.win_h, app.code_on)
-    let code_w = code_width(app.win_w, app.code_on)
+    let w = work_rect(app.win_w, app.win_h, list_width(app.side_on), app.code_on)
+    let code_w = code_width(app.win_w, list_width(app.side_on), app.code_on)
     let k = find(app, app.layout.focused())
+    let list_w = list_width(app.side_on)
     let folder = match k { .Some(k) => folder_of(app.panes[k].cwd), .None => "" }
     let waits = waiting(app)
 
     v.col("root", ui.Box.fill().with_style(page)) { mut v =>
         v.row("nav", ui.Box { h: ui.Sizing.Fixed { pt: NAV_H }, style: bar, align: ui.Align.Center }) { mut v =>
-            cell(mut v, "logo", "yuukii", 72.0, logo)
-            cell(mut v, "folder", folder, 180.0, bar)
+            v.row("logo", ui.Box { w: ui.Sizing.Fixed { pt: 96.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: logo, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                v.on_click(.Sidebar)
+                v.text("t", "≡ yuukii", logo)
+            }
+            cell(mut v, "folder", "▱ ${folder}", 180.0, bar)
             v.rect("gap_left", ui.Box { w: ui.Sizing.Fill })
-            if app.notice.len > 0u64 { cell(mut v, "notice", "! ${app.notice}", 290.0, warn) }
+            if app.notice.len > 0u64 { cell(mut v, "notice", "ⓘ ${app.notice}", 290.0, warn) }
             v.rect("gap_right", ui.Box { w: ui.Sizing.Fill })
             if waits > 0u64 {
                 v.row("waits", ui.Box { w: ui.Sizing.Fixed { pt: 150.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: alert, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
                     v.on_click(.Waiting)
-                    v.text("t", "! ${waits} waits for you", alert)
+                    v.text("t", "⚠ ${waits} waits for you", alert)
                 }
             }
             v.row("shell", ui.Box { w: ui.Sizing.Fixed { pt: 80.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: icon, gap: 6.0, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
                 v.on_click(.NextShell)
-                if app.face == ui.FACE_USER { v.text("i", profile_icon(app.profile, true), icon) }
+                v.text("i", profile_icon(app.profile), icon)
                 v.text("t", profile_name(app.profile), button)
             }
-            cell(mut v, "activity", "[${app.meter.spark()}]", 130.0, bar)
-            cell(mut v, "clock", app.clock, 64.0, bar)
+            cell(mut v, "activity", "↗ [${app.meter.spark()}]", 140.0, bar)
+            cell(mut v, "clock", "◷ ${app.clock}", 80.0, bar)
         }
         v.row("body", ui.Box { h: ui.Sizing.Fixed { pt: w.h }, gap: GAP }) { mut v =>
-            v.col("list", ui.Box { w: ui.Sizing.Fixed { pt: LIST_W }, h: ui.Sizing.Fixed { pt: w.h }, style: bar }) { mut v =>
-                menu(app, mut v)
-                let menu_h: f32 = match app.menu { 2u64 => 72.0, 3u64 => 120.0, 4u64 => 96.0, _ => 24.0 }
-                let h = item_height(app.layout.count(), w.h - menu_h - 24.0)
-                for i in 0u64..app.layout.count() { entry(app, mut v, i, h) }
-                v.row("add", ui.Box { w: ui.Sizing.Fixed { pt: LIST_W }, h: ui.Sizing.Fixed { pt: 24.0 }, style: button, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            v.col("list", ui.Box { w: ui.Sizing.Fixed { pt: list_width(app.side_on) }, h: ui.Sizing.Fixed { pt: w.h }, style: bar }) { mut v =>
+                if app.side_on {
+                    menu(app, mut v)
+                    let menu_h: f32 = match app.menu { 2u64 => 72.0, 3u64 => 120.0, 4u64 => 96.0, 5u64 => 120.0, _ => 24.0 }
+                    let h = item_height(app.layout.count(), w.h - menu_h - 24.0)
+                    for i in 0u64..app.layout.count() { entry(app, mut v, i, h) }
+                } else {
+                    for i in 0u64..app.layout.count() { rail_entry(app, mut v, i) }
+                }
+                let add_w = list_width(app.side_on)
+                v.row("add", ui.Box { w: ui.Sizing.Fixed { pt: add_w }, h: ui.Sizing.Fixed { pt: 24.0 }, style: button, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
                     v.on_click(.NewPane)
-                    v.text("t", "[+] new shell", button)
+                    v.text("t", if app.side_on { "+ new shell" } else { " +" }, button)
                 }
             }
-            if k is .Some(k) {
-                panel(app, mut v, "work", "# ${app.panes[k].context}", app.panes[k].state, w.w, w.h, true)
+            if app.menu == 5u64 {
+                themes(app, mut v, app.win_w - list_w - GAP, w.h)
+            } else if k is .Some(k) {
+                panel(app, mut v, "work", "${app.panes[k].icon} ${app.panes[k].context}", app.panes[k].state, w.w, w.h, true)
             }
-            if code_w > 0.0 { panel(app, mut v, "changes", "# changes in ${folder}", app.code, code_w, w.h, false) }
+            if code_w > 0.0 && app.menu != 5u64 { panel(app, mut v, "changes", "⟨⟩ changes in ${folder}", app.code, code_w, w.h, false) }
         }
     }
 }
@@ -294,7 +355,7 @@ fn metrics_for(sh: ui.Window, face: u8, pt: f32, headless: bool) -> ui.terminal.
 pub const PROMPT: str = "function global:prompt { $$c = $$global:LASTEXITCODE; $$m = ''; if (git remote 2>$$null) { $$m = '@ ' }; $$h = Get-History -Count 1; $$Host.UI.RawUI.WindowTitle = if ($$h -and $$h.CommandLine -notlike 'function global:prompt*') { $$h.CommandLine } else { Split-Path -Leaf $$PWD.Path }; $$global:LASTEXITCODE = $$c; $$e = [char]27; $$e + ']9;9;' + $$PWD.Path + [char]7 + $$e + '[36m' + $$m + $$e + '[0m' + $$PWD.Path + '> ' }; Clear-Host"
 
 fn start_pane(app: App, id: u64, mut shells: Vec<ui.terminal.LocalSession>) -> Option<Pane> needs { pty.PtySys, std.os.Libc } {
-    let r = term_rect(work_rect(app.win_w, app.win_h, app.code_on))
+    let r = term_rect(work_rect(app.win_w, app.win_h, list_width(app.side_on), app.code_on))
     let size = app.metrics.grid_for(r.w, r.h)
     match move spawn_profile(app.profile, size) {
         .Some(session) => {
@@ -308,7 +369,7 @@ fn start_pane(app: App, id: u64, mut shells: Vec<ui.terminal.LocalSession>) -> O
                 id,
                 state: move state,
                 context: profile_name(app.profile),
-                icon: profile_icon(app.profile, app.face == ui.FACE_USER),
+                icon: profile_icon(app.profile),
                 cwd: ".",
                 status: "idle",
                 waits: false,
@@ -322,7 +383,7 @@ fn start_pane(app: App, id: u64, mut shells: Vec<ui.terminal.LocalSession>) -> O
 
 /// Gives each pane the work area, so that a switch does not move its text, and the focus flag to the active one.
 fn relayout(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, now: u64, mut actions: Vec<ui.terminal.PaneAction>, mut sh: ui.Window) needs { ui.WindowHost, pty.PtySys, std.os.Libc } {
-    let r = term_rect(work_rect(app.win_w, app.win_h, app.code_on))
+    let r = term_rect(work_rect(app.win_w, app.win_h, list_width(app.side_on), app.code_on))
     for k in 0u64..app.panes.len() {
         app.panes[k].state.handle_input(.Resize { width_pt: r.w, height_pt: r.h }, now, mut actions)
         app.panes[k].state.handle_input(.Focus(app.panes[k].id == app.layout.focused()), now, mut actions)
@@ -432,8 +493,15 @@ fn run_command(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, cmd: Cmd
             app.motion = !app.motion
             app.notice = if app.motion { "animations on" } else { "animations off" }
         }
-        .Menu => app.menu = if app.menu == 0u64 { 3u64 } else { 0u64 },
+        .Menu => {
+            app.menu = if app.menu == 0u64 || !app.side_on { 3u64 } else { 0u64 }
+            app.side_on = true
+        }
         .CodePanel => app.code_on = !app.code_on,
+        .Sidebar => {
+            app.side_on = !app.side_on
+            app.menu = 0u64
+        }
     }
     relayout(mut app, mut shells, now, mut actions, mut sh)
     true
@@ -463,6 +531,13 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
         .ZoomReset => return run_command(mut app, mut shells, .ZoomReset, now, mut actions, mut sh),
         .Motion => return run_command(mut app, mut shells, .ToggleMotion, now, mut actions, mut sh),
         .CodePanel => return run_command(mut app, mut shells, .CodePanel, now, mut actions, mut sh),
+        .Sidebar => return run_command(mut app, mut shells, .Sidebar, now, mut actions, mut sh),
+        .Themes => app.menu = if app.menu == 5u64 { 3u64 } else { 5u64 },
+        .Theme(i) => {
+            app.theme = i
+            for k in 0u64..app.panes.len() { apply_theme(mut app.panes[k].state, app.theme) }
+            apply_theme(mut app.code, app.theme)
+        }
     }
     relayout(mut app, mut shells, now, mut actions, mut sh)
     true
@@ -576,8 +651,9 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                 ptr_x = ev.a.to_f32() / 16.0
                 ptr_y = ev.b.to_f32() / 16.0
             }
-            let r = term_rect(work_rect(app.win_w, app.win_h, app.code_on))
-            let inside = ptr_x >= r.x && ptr_x < r.x + r.w && ptr_y >= r.y
+            let r = term_rect(work_rect(app.win_w, app.win_h, list_width(app.side_on), app.code_on))
+            // The theme grid covers the terminal, so its clicks are not for the shell.
+            let inside = app.menu != 5u64 && ptr_x >= r.x && ptr_x < r.x + r.w && ptr_y >= r.y
             // The bar, list and menu get their clicks. They also get each pointer move, so that hover colors follow.
             if (pointer && !inside) || ev.kind == ui.engine.EV_MOVE {
                 if ui.engine.HostEvent.input(ev, ptr_x, ptr_y) is .Some(inp) {
@@ -656,8 +732,8 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
         }
         if app.code_stale && code_shown(app.win_w, app.code_on) && diff.len() == 0u64 {
             app.code_stale = false
-            let area = term_rect(work_rect(app.win_w, app.win_h, app.code_on))
-            let size = app.metrics.grid_for(code_width(app.win_w, app.code_on), area.h)
+            let area = term_rect(work_rect(app.win_w, app.win_h, list_width(app.side_on), app.code_on))
+            let size = app.metrics.grid_for(code_width(app.win_w, list_width(app.side_on), app.code_on), area.h)
             let dir = match find(app, app.layout.focused()) { .Some(k) => app.panes[k].cwd, .None => "." }
             try {
                 diff.push(ui.terminal.LocalSession.spawn("pwsh.exe", ["-NoProfile", "-NoLogo", "-Command", diff_script(size.rows - 3u64)], dir, vt.GridSize { rows: size.rows, cols: 400u64 })?)
@@ -772,6 +848,7 @@ fn run(shot: Option<str>, demo: bool, theme: u64) -> u8 needs { ui.WindowHost, p
         host: env_or("COMPUTERNAME", "local"),
         menu: 0u64,
         code_on: true,
+        side_on: true,
         code: move code,
         code_stale: true,
     }
@@ -800,8 +877,9 @@ pub fn main() -> u8 {
             if args[i] == "--demo" { demo = true }
             if i + 1u64 < args.len() && args[i] == "--screenshot" { shot = .Some(args[i + 1u64].clone()) }
             if i + 1u64 < args.len() && args[i] == "--theme" {
-                if args[i + 1u64] == "1" { theme = 1u64 }
-                if args[i + 1u64] == "2" { theme = 2u64 }
+                for n in 0u64..THEME_COUNT {
+                    if args[i + 1u64] == "${n}" { theme = n }
+                }
             }
         }
         run(shot, demo, theme)

@@ -5,6 +5,8 @@ pub const NAV_H: f32 = 28.0
 pub const HEAD_H: f32 = 20.0
 /// The list of panes on the left.
 pub const LIST_W: f32 = 232.0
+/// The folded sidebar: a rail of numbers and icons.
+pub const RAIL_W: f32 = 48.0
 pub const GAP: f32 = 1.0
 /// A narrower window has no room for the code panel.
 pub const CODE_MIN_WIN: f32 = 900.0
@@ -60,15 +62,17 @@ fn Layout.step(mut l: Layout, forward: bool) {
 
 fn code_shown(win_w: f32, on: bool) -> bool { on && win_w >= CODE_MIN_WIN }
 
-fn code_width(win_w: f32, on: bool) -> f32 {
-    if code_shown(win_w, on) { (win_w - LIST_W) * 0.45 } else { 0.0 }
+fn list_width(open: bool) -> f32 { if open { LIST_W } else { RAIL_W } }
+
+fn code_width(win_w: f32, list_w: f32, on: bool) -> f32 {
+    if code_shown(win_w, on) { (win_w - list_w) * 0.45 } else { 0.0 }
 }
 
 /// The active pane, header included.
-fn work_rect(win_w: f32, win_h: f32, code: bool) -> Rect {
-    let cw = code_width(win_w, code)
+fn work_rect(win_w: f32, win_h: f32, list_w: f32, code: bool) -> Rect {
+    let cw = code_width(win_w, list_w, code)
     let used = if cw > 0.0 { cw + GAP } else { 0.0 }
-    Rect { x: LIST_W + GAP, y: NAV_H, w: win_w - LIST_W - GAP - used, h: win_h - NAV_H }
+    Rect { x: list_w + GAP, y: NAV_H, w: win_w - list_w - GAP - used, h: win_h - NAV_H }
 }
 
 /// The part below a header, where the terminal is.

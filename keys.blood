@@ -1,7 +1,7 @@
 namespace yuukii
 
 @derive(Copy, Eq, Show)
-enum Cmd { NewTab, Split, Close, NextTab, FocusLeft, FocusRight, NextTheme, ToggleMotion, NextShell, ZoomIn, ZoomOut, ZoomReset, GoTab(u64), Menu, CodePanel }
+enum Cmd { NewTab, Split, Close, NextTab, FocusLeft, FocusRight, NextTheme, ToggleMotion, NextShell, ZoomIn, ZoomOut, ZoomReset, GoTab(u64), Menu, CodePanel, Sidebar }
 
 /// The app command for a host key event, or `None` when the key belongs to the shell.
 fn command_for(code: i32, mods: vt.KeyMods) -> Option<Cmd> {
@@ -25,6 +25,7 @@ fn command_for(code: i32, mods: vt.KeyMods) -> Option<Cmd> {
         115i32 => .Some(Cmd.NextShell),
         117i32 => .Some(Cmd.Menu),
         103i32 => .Some(Cmd.CodePanel),
+        98i32 => .Some(Cmd.Sidebar),
         116i32 => .Some(Cmd.NewTab),
         100i32 => .Some(Cmd.Split),
         119i32 => .Some(Cmd.Close),

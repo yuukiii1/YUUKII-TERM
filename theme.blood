@@ -1,8 +1,8 @@
 namespace yuukii
 
-pub const THEME_COUNT: u64 = 3u64
+pub const THEME_COUNT: u64 = 40u64
 
-/// Colors of one theme, as 0xRRGGBB. The values come from the design table.
+/// Colors of one theme, as 0xRRGGBB.
 struct Palette {
     name: str,
     light: bool,
@@ -11,16 +11,102 @@ struct Palette {
     text: u32,
     muted: u32,
     accent: u32,
+    second: u32,
     added: u32,
     removed: u32,
     warning: u32,
 }
 
-fn palette(i: u64) -> Palette {
+/// A theme as given: a name and two colors. The rest of the palette comes from these.
+struct Seed { name: str, light: bool, primary: u32, secondary: u32 }
+
+fn seed(i: u64) -> Seed {
     match i % THEME_COUNT {
-        0u64 => Palette { name: "graphite", light: false, bg: 0x101114u32, surface: 0x181A1Fu32, text: 0xE8E9EDu32, muted: 0x9A9FAAu32, accent: 0x7AA2F7u32, added: 0x5FD38Du32, removed: 0xF7768Eu32, warning: 0xE5C07Bu32 },
-        1u64 => Palette { name: "neon", light: false, bg: 0x0B0A14u32, surface: 0x151327u32, text: 0xF2EFFFu32, muted: 0xA59FC4u32, accent: 0xFF5FD2u32, added: 0x3DF5B0u32, removed: 0xFF6B81u32, warning: 0xFFD166u32 },
-        _ => Palette { name: "paper", light: true, bg: 0xFAFAF7u32, surface: 0xFFFFFFu32, text: 0x1C1D21u32, muted: 0x5C616Bu32, accent: 0x2456C9u32, added: 0x12703Cu32, removed: 0xB3263Eu32, warning: 0x8A5A00u32 },
+        0u64 => Seed { name: "midnight", light: false, primary: 0x8AB4F8u32, secondary: 0x1B2333u32 },
+        1u64 => Seed { name: "dracula", light: false, primary: 0xBD93F9u32, secondary: 0x6272A4u32 },
+        2u64 => Seed { name: "nord", light: false, primary: 0x88C0D0u32, secondary: 0x5E81ACu32 },
+        3u64 => Seed { name: "tokyo night", light: false, primary: 0x7AA2F7u32, secondary: 0xBB9AF7u32 },
+        4u64 => Seed { name: "mocha", light: false, primary: 0xCBA6F7u32, secondary: 0x89B4FAu32 },
+        5u64 => Seed { name: "gruvbox", light: false, primary: 0xFABD2Fu32, secondary: 0x83A598u32 },
+        6u64 => Seed { name: "everforest", light: false, primary: 0xA7C080u32, secondary: 0x7FBBB3u32 },
+        7u64 => Seed { name: "solarized", light: false, primary: 0x268BD2u32, secondary: 0x2AA198u32 },
+        8u64 => Seed { name: "monokai", light: false, primary: 0xF92672u32, secondary: 0xA6E22Eu32 },
+        9u64 => Seed { name: "one dark", light: false, primary: 0x61AFEFu32, secondary: 0xC678DDu32 },
+        10u64 => Seed { name: "synthwave", light: false, primary: 0xFF7EDBu32, secondary: 0x36F9F6u32 },
+        11u64 => Seed { name: "cyberpunk", light: false, primary: 0xFCEE0Au32, secondary: 0x00F0FFu32 },
+        12u64 => Seed { name: "obsidian", light: false, primary: 0xB8C7D9u32, secondary: 0x65758Bu32 },
+        13u64 => Seed { name: "carbon", light: false, primary: 0xE0E0E0u32, secondary: 0x777777u32 },
+        14u64 => Seed { name: "deep ocean", light: false, primary: 0x00B4D8u32, secondary: 0x4361EEu32 },
+        15u64 => Seed { name: "rose pine", light: false, primary: 0xEBBCBAu32, secondary: 0xC4A7E7u32 },
+        16u64 => Seed { name: "abyss", light: false, primary: 0x00A6FBu32, secondary: 0x0582CAu32 },
+        17u64 => Seed { name: "amber", light: false, primary: 0xFFB000u32, secondary: 0xCC8400u32 },
+        18u64 => Seed { name: "forest", light: false, primary: 0x8FB996u32, secondary: 0x4F772Du32 },
+        19u64 => Seed { name: "blood moon", light: false, primary: 0xFF5C5Cu32, secondary: 0xC1121Fu32 },
+        20u64 => Seed { name: "linear", light: false, primary: 0x8B9BB4u32, secondary: 0x5E6C84u32 },
+        21u64 => Seed { name: "vercel", light: false, primary: 0xFFFFFFu32, secondary: 0x888888u32 },
+        22u64 => Seed { name: "github dark", light: false, primary: 0x58A6FFu32, secondary: 0x8B949Eu32 },
+        23u64 => Seed { name: "github light", light: true, primary: 0x0969DAu32, secondary: 0x57606Au32 },
+        24u64 => Seed { name: "arc", light: false, primary: 0x5E9EFFu32, secondary: 0xA78BFAu32 },
+        25u64 => Seed { name: "figma", light: false, primary: 0x0ACF83u32, secondary: 0xA259FFu32 },
+        26u64 => Seed { name: "slate", light: false, primary: 0x94A3B8u32, secondary: 0x64748Bu32 },
+        27u64 => Seed { name: "graphite", light: false, primary: 0xD1D5DBu32, secondary: 0x737373u32 },
+        28u64 => Seed { name: "paper", light: true, primary: 0x292524u32, secondary: 0x78716Cu32 },
+        29u64 => Seed { name: "ash", light: false, primary: 0xE5E7EBu32, secondary: 0x9CA3AFu32 },
+        30u64 => Seed { name: "matrix", light: false, primary: 0x00FF41u32, secondary: 0x008F11u32 },
+        31u64 => Seed { name: "neon tokyo", light: false, primary: 0xFF2E97u32, secondary: 0x00D9FFu32 },
+        32u64 => Seed { name: "aurora", light: false, primary: 0x80FFDBu32, secondary: 0x72EFDDu32 },
+        33u64 => Seed { name: "vaporwave", light: false, primary: 0xFF71CEu32, secondary: 0x01CDFEu32 },
+        34u64 => Seed { name: "molten", light: false, primary: 0xFF6B35u32, secondary: 0xFFB627u32 },
+        35u64 => Seed { name: "arctic", light: false, primary: 0xBDE0FEu32, secondary: 0x48CAE4u32 },
+        36u64 => Seed { name: "lavender", light: false, primary: 0xC4B5FDu32, secondary: 0xA78BFAu32 },
+        37u64 => Seed { name: "sakura", light: false, primary: 0xFF8FABu32, secondary: 0xFFC2D1u32 },
+        38u64 => Seed { name: "copper", light: false, primary: 0xDDA15Eu32, secondary: 0xBC6C25u32 },
+        _ => Seed { name: "military", light: false, primary: 0xA3B18Au32, secondary: 0x588157u32 },
+    }
+}
+
+/// `a` moved `t` percent of the way to `b`, for each channel.
+fn mix(a: u32, b: u32, t: u32) -> u32 {
+    let out: u32 = 0u32
+    for k in 0u64..3u64 {
+        let shift: u32 = match k { 0u64 => 16u32, 1u64 => 8u32, _ => 0u32 }
+        let x = (a >> shift) & 0xFFu32
+        let y = (b >> shift) & 0xFFu32
+        out = out | (((x * (100u32 - t) + y * t) / 100u32) << shift)
+    }
+    out
+}
+
+/// `c`, or the nearest step toward white (black on a light theme) that reads at 4.5 on both backgrounds.
+fn readable(c: u32, bg: u32, surface: u32, light: bool) -> u32 {
+    let end: u32 = if light { 0x000000u32 } else { 0xFFFFFFu32 }
+    for step in 0u64..10u64 {
+        let t: u32 = match step { 0u64 => 0u32, 1u64 => 10u32, 2u64 => 20u32, 3u64 => 30u32, 4u64 => 40u32, 5u64 => 50u32, 6u64 => 60u32, 7u64 => 70u32, 8u64 => 80u32, _ => 90u32 }
+        let m = mix(c, end, t)
+        if contrast(m, bg) >= 4.5 && contrast(m, surface) >= 4.5 { return m }
+    }
+    end
+}
+
+fn palette(i: u64) -> Palette {
+    let s = seed(i)
+    let light = s.light
+    let bg = if light { mix(0xFAFAF7u32, s.primary, 2u32) } else { mix(0x0D0E11u32, s.primary, 4u32) }
+    // A very dark second color is a panel color, not an ink.
+    let surface = if light { 0xFFFFFFu32 } else if luminance(s.secondary) < 0.03 { s.secondary } else { mix(0x171920u32, s.primary, 7u32) }
+    let text = if light { 0x1C1D21u32 } else { mix(0xE9EAEEu32, s.primary, 6u32) }
+    Palette {
+        name: s.name,
+        light,
+        bg,
+        surface,
+        text: readable(text, bg, surface, light),
+        muted: readable(mix(s.secondary, 0x9A9FAAu32, 50u32), bg, surface, light),
+        accent: readable(s.primary, bg, surface, light),
+        second: readable(s.secondary, bg, surface, light),
+        added: readable(if light { 0x12703Cu32 } else { 0x5FD38Du32 }, bg, surface, light),
+        removed: readable(if light { 0xB3263Eu32 } else { 0xF7768Eu32 }, bg, surface, light),
+        warning: readable(if light { 0x8A5A00u32 } else { 0xE5C07Bu32 }, bg, surface, light),
     }
 }
 

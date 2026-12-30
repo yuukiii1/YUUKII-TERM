@@ -36,6 +36,7 @@ test "zoom, tab number and shell keys" {
     assert on_windows(115i32, WIN_CTRL | WIN_SHIFT) == .Some(Cmd.NextShell)
     assert on_windows(117i32, WIN_CTRL | WIN_SHIFT) == .Some(Cmd.Menu)
     assert on_windows(103i32, WIN_CTRL | WIN_SHIFT) == .Some(Cmd.CodePanel)
+    assert on_windows(98i32, WIN_CTRL | WIN_SHIFT) == .Some(Cmd.Sidebar)
     assert on_windows(ui.engine.HOST_KEY_DOWN, WIN_CTRL | WIN_SHIFT) == .Some(Cmd.FocusRight)
     assert command_for(51i32, vt.KeyMods { alt: true }) == .Some(Cmd.GoTab(2u64))
     assert command_for(51i32, vt.KeyMods {}) == .None
