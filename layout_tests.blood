@@ -49,3 +49,10 @@ test "list entries get shorter when many panes must fit" {
     assert item_height(12u64, 600.0) == 48.0
     assert item_height(20u64, 600.0) == 22.0
 }
+
+test "the code panel opens for a working agent and can be pinned open or closed" {
+    assert !panel_open(0u64, false) && panel_open(0u64, true)
+    assert panel_open(toggled_pin(false, false), false)
+    assert !panel_open(toggled_pin(true, true), true) && toggled_pin(true, false) == 0u64
+    assert code_width(1200.0, LIST_W, false) == STRIP_W && code_width(800.0, LIST_W, false) == 0.0
+}

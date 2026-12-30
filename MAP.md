@@ -9,7 +9,7 @@ A terminal for AI agents, written in Blood 0.0.27, Windows 11. Private repositor
 
 ## Parts
 `main.blood` owns the window and loop. It uses `Layout` (layout.blood) for the pane list and the areas, `palette` (theme.blood) for colors, `command_for` (keys.blood) for keys. Terminal panes, PTY and window come from the packages `ui.terminal`, `pty`, `vt`, `ui`.
-Screen (mockup `docs/design/b.html` with the tabs of `a.html`): bar (`yuukii`, tabs `1:name* x`, `[+]`, waits button, branch from width 1000, shell, theme, clock), left (`account settings zoom`, panes, `+ new shell`, week meter), active pane with its meter line `ctx 5h out` (middle), changed file (right, window 900 wide or more).
+Screen (mockup `docs/design/b.html` with the tabs of `a.html`): bar (`yuukii`, tabs `1:name* x`, `[+]`, waits button, `cpu ram ↓`, branch from width 1200 with 3 panes or fewer, shell, theme from width 1100, clock), left (`account settings zoom`, panes, `+ new shell`), active pane with its meter line `week 5h out` (middle), changed file (right): opens while its file changed in the last 90 s, else a thin strip `«`; window 900 wide or more.
 
 ## Keys
 Ctrl+Shift+T or D new shell, W close, E next theme, M animations, S shell profile, U settings menu, G code panel, B fold the sidebar, Up/Down/Left/Right previous or next pane. Ctrl+Tab next. Alt+1..9 by number. Ctrl+= Ctrl+- Ctrl+0 zoom. Escape closes the menu. Right click pastes; a selection is copied. Click `yuukii` in the bar to fold or open the sidebar, `<theme>` for the theme grid, a tab or a list entry to show it, `x` on a tab or `×` on the shown entry to close it, `[+]` to add one, `+ new shell` to add one. Ctrl+Shift+C/V/F come from `ui.terminal`.
