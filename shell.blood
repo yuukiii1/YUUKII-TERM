@@ -7,6 +7,12 @@ fn profile_name(i: u64) -> str {
     match i % PROFILE_COUNT { 0u64 => "pwsh", 1u64 => "cmd", 2u64 => "bash", _ => "wsl" }
 }
 
+/// The Nerd Font icon of profile `i` (codicons: PowerShell, cmd, bash, Linux). The name, when the font has no icons.
+fn profile_icon(i: u64, nerd: bool) -> str {
+    if !nerd { return profile_name(i) }
+    match i % PROFILE_COUNT { 0u64 => "", 1u64 => "", 2u64 => "", _ => "" }
+}
+
 /// What a pane is doing, from the title its program set. A program path becomes its name;
 /// `cmd` puts `cmd.exe - ` before the command that runs.
 fn context_of(title: str) -> str {

@@ -88,6 +88,7 @@ Ctrl+Shift+T new tab, D split, W close pane, E next theme, M animations on or of
 
 ## shell.blood
 - `PROFILE_COUNT` 4. `profile_name(i) -> str`: pwsh, cmd, bash, wsl; index wraps; used by `draw`, `start_pane`, `run_command`.
+- `profile_icon(i, nerd) -> str`: codicon of the shell (PowerShell, cmd, bash, Linux) for the bar; the name without a Nerd Font; used by `draw`.
 - `context_of(title) -> str`: program title for the header: `x.exe` becomes `x`, `cmd.exe - ` is removed, 80 characters; used by `flush`.
 - `first(text, max) -> str`: first `max` characters; used by `context_of`, `tab_title`.
 - `tab_title(context) -> str`: first 10 characters for the bar; used by `draw`, `flush`.
@@ -98,4 +99,4 @@ Ctrl+Shift+T new tab, D split, W close pane, E next theme, M animations on or of
 - `status_tests.blood`: 3 tests (graph, period, loader wrap).
 - `theme_tests.blood`: 2 tests (contrast 4.5, index wraps).
 - `keys_tests.blood`: constants `WIN_CTRL`, `WIN_SHIFT`, helper `on_windows`; 4 tests.
-- `shell_tests.blood`: 3 tests (profile names, pane context, short tab title).
+- `shell_tests.blood`: 4 tests (profile names, icons, pane context, short tab title).

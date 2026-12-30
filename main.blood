@@ -127,6 +127,7 @@ fn draw(app: App, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.muted)), font: mono, transition: glide })
     let logo = v.style(ui.Style { bg: .Some(ink(p.accent)), color: .Some(ink(p.bg)), font: mono, transition: glide })
     let button = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.accent)), color: .Some(ink(p.text)), hover_color: .Some(ink(p.bg)), font: mono, animate: true, transition: glide })
+    let icon = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.accent)), color: .Some(ink(p.text)), hover_color: .Some(ink(p.bg)), font: ui.Font { face: app.face, size_pt: 18.0, explicit_face: true }, animate: true, transition: glide })
     let warn = v.style(ui.Style { color: .Some(ink(p.warning)), font: mono, fade_enter: true, fade_exit: true })
     let tab_on = v.style(ui.Style { bg: .Some(ink(p.accent)), color: .Some(ink(p.bg)), font: mono, animate: true, transition: glide, fade_enter: true, fade_exit: true, enter_dy: -14.0 })
     let tab_off = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.bg)), color: .Some(ink(p.muted)), font: mono, animate: true, transition: glide, fade_enter: true, fade_exit: true, enter_dy: -14.0 })
@@ -166,9 +167,9 @@ fn draw(app: App, mut v: ui.View<Msg>) {
             v.rect("gap_left", ui.Box { w: ui.Sizing.Fill })
             if app.notice.len > 0u64 { cell(mut v, "notice", "! ${app.notice}", 290.0, warn) }
             v.rect("gap_right", ui.Box { w: ui.Sizing.Fill })
-            v.row("shell", ui.Box { w: ui.Sizing.Fixed { pt: 80.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: button, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+            v.row("shell", ui.Box { w: ui.Sizing.Fixed { pt: 44.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: icon, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
                 v.on_click(.NextShell)
-                v.text("t", "{${profile_name(app.profile)}}", button)
+                v.text("t", profile_icon(app.profile, app.face == ui.FACE_USER), icon)
             }
             cell(mut v, "activity", "${if app.busy { spinner(app.step) } else { " " }} [${app.meter.spark()}]", 144.0, bar)
             v.row("theme", ui.Box { w: ui.Sizing.Fixed { pt: 96.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: button, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
@@ -221,7 +222,7 @@ fn metrics_for(sh: ui.Window, face: u8, pt: f32, headless: bool) -> ui.terminal.
 /// The prompt for shells in Yuukii only: `@` marks a folder whose repository has a remote.
 /// The last command becomes the title, so the pane header names it. `Clear-Host` removes the profile's start-up text.
 /// It runs after the user's profile, and it has no double quotes so that it passes as one argument.
-pub const PROMPT: str = "function global:prompt { $$c = $$global:LASTEXITCODE; $$m = ''; if (git remote 2>$$null) { $$m = '@ ' }; $$h = Get-History -Count 1; $$Host.UI.RawUI.WindowTitle = if ($$h) { $$h.CommandLine } else { Split-Path -Leaf $$PWD.Path }; $$global:LASTEXITCODE = $$c; $$e = [char]27; $$e + '[36m' + $$m + $$e + '[0m' + $$PWD.Path + '> ' }; Clear-Host"
+pub const PROMPT: str = "function global:prompt { $$c = $$global:LASTEXITCODE; $$m = ''; if (git remote 2>$$null) { $$m = '@ ' }; $$h = Get-History -Count 1; $$Host.UI.RawUI.WindowTitle = if ($$h -and $$h.CommandLine -notlike 'function global:prompt*') { $$h.CommandLine } else { Split-Path -Leaf $$PWD.Path }; $$global:LASTEXITCODE = $$c; $$e = [char]27; $$e + '[36m' + $$m + $$e + '[0m' + $$PWD.Path + '> ' }; Clear-Host"
 
 fn start_pane(app: App, id: u64, mut shells: Vec<ui.terminal.LocalSession>) -> Option<Pane> needs { pty.PtySys, std.os.Libc } {
     let r = term_rect(pane_rect(0u64, app.layout.pane_count(), app.win_w, app.win_h))
