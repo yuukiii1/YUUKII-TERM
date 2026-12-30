@@ -26,7 +26,8 @@ Yuukii is a Windows terminal for AI agents. It shows what each agent changes, an
 - **Diff panel:** shows the changes in the newest changed file of a git folder. Long lines wrap.
 - **Top bar:** CPU, RAM, GPU and data speed of Yuukii and its shells, the newest changed file and the clock.
 - **Bottom bar:** AI limits (5 hours and week) with the time until reset, the context of the conversation, account and settings.
-- **Settings** open in their own tab.
+- **Settings** open in their own tab. Choose a background picture there and drag the **image opacity** slider.
+- **Prompt themes:** `settings > prompt theme (oh my posh)`, or the first row of the Themes page. A pwsh tab lists the themes with a preview.
 - **New window:** drag a tab out of the window. A running program cannot move, so a busy shell stays and the new window starts a fresh shell in the same folder.
 
 ## Command palette
@@ -79,6 +80,7 @@ All choices are in `%APPDATA%\yuukii\settings.json` (`settings > open settings f
 | `shell` | pwsh, cmd, bash, wsl |
 | `prompt_theme` | an Oh My Posh theme, or empty |
 | `background_image` | path of a picture or GIF |
+| `background_opacity` | 0 to 60 percent (slider in settings) |
 | `tabs_top`, `sidebar`, `panel_opens_itself` | true, false |
 | `sidebar_width`, `panel_width` | points (`panel_width` 0 is automatic) |
 | `animations`, `smooth_scroll`, `notify`, `fast_fetch` | true, false |

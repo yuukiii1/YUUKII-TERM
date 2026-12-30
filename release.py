@@ -68,7 +68,7 @@ def run():
     blood = os.path.join(os.environ['LOCALAPPDATA'], 'Programs', 'Blood', 'bin', 'blood.exe')
     folder = os.path.join('dist', 'yuukii')
     shutil.rmtree('dist', ignore_errors=True)
-    os.makedirs(folder)
+    os.makedirs(folder, exist_ok=True)
     exe = os.path.abspath(os.path.join(folder, 'yuukii.exe'))
     subprocess.run([blood, 'build', 'yuukii.main', '--release', '-o', exe], check=True)
     for extra in os.listdir(folder):

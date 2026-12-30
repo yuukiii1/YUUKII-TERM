@@ -24,9 +24,9 @@ State on 2026-12-30. "Done" means built. "Tested" says if it was checked in a re
 | Question before a busy shell or window closes | user | done | yes |
 | One git worktree for each agent (Ctrl+Shift+N) | user | done | yes |
 | Code panel opens while a file changes (off by default now); CPU, memory and transfer speed in the bar | user | done | yes |
-| Theme files, custom colors, background opacity | both | next | |
+| Theme files, custom colors, background opacity | both | done (`%APPDATA%\yuukii\themes\*.json`, `color_*` keys, opacity slider) | unit tests + build |
 | Shell profiles: PowerShell, cmd, Git Bash, WSL | Tabby | done | WSL not tested |
-| Custom shell profiles from a file | Tabby | next | |
+| Custom shell profiles from a file | Tabby | done (`%APPDATA%\yuukii\profiles.json` or `profiles.txt`) | unit tests + build |
 | Font zoom | Linux | done | yes |
 | Alt+number tab switch | Linux | done | yes |
 | Tab titles from the program | both | done | yes |
@@ -38,12 +38,12 @@ State on 2026-12-30. "Done" means built. "Tested" says if it was checked in a re
 | Multiline paste warning, bracketed paste | Tabby | library | no |
 | Bell notice | Linux | done | no |
 | Open links (Ctrl+click) | both | done | no |
-| Font ligatures, font choice | Tabby | next | |
+| Font ligatures, font choice | Tabby | font choice done; `font_ligatures` preference saved (Blood 0.0.27 `ui.Font` does not expose OpenType `liga`/`calt` shaping) | unit tests + build |
 | Settings file | Tabby | done | yes |
-| Custom shortcuts | Tabby | next | |
+| Custom shortcuts | Tabby | done (`shortcut_<action>` in `settings.json`) | unit tests + build |
 | Restore tabs after restart, then Claude Code sessions | Tabby | done | yes |
-| Notice when a command ends, progress | Tabby | next | |
-| Drop down window with a global hotkey | Tabby, guake | next | |
+| Notice when a command ends, progress | Tabby | command-end notice done (`command_notice_seconds`); OSC progress not exposed by `ui.terminal` | build |
+| Drop down window with a global hotkey | Tabby, guake | done (`dropdown_hotkey`, `dropdown_height` in `settings.json`) | build; live hotkey not tested |
 | Tab bar on other sides | Tabby | later | |
 | Send one command to all panes | Tabby plugin, Terminator | later | |
 | Save output to a file | Tabby plugin | later | |
@@ -85,6 +85,7 @@ State on 2026-12-30. "Done" means built. "Tested" says if it was checked in a re
 | Start screen leaves with an animation | user | done | exit picture; motion not seen |
 | Paste a picture or files as paths; drop files on the window | user | done | picture paste in a test program; drop not tested |
 | `C: R: G: S:` count only Yuukii and its shells (S: data read and written each second) | user | done | yes |
+| Opacity slider for the background image; Oh My Posh themes also from the Themes page | user | done | slider pressed in a test window, 58 tests |
 | Text bending effects (curved CRT, water warp), smooth scroll | kitty | not possible: Blood shaders cannot read the screen | |
 | Inline images (kitty graphics, sixel) | Linux | no: the terminal library does not draw them | |
 

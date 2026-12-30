@@ -65,7 +65,7 @@ fn start_watcher(app: App, mut meters: Vec<ui.terminal.LocalSession>) needs { pt
 
 /// Writes the request for the changed files of each pane's folder, the shown one first.
 fn ask_watcher(mut app: App) needs { std.sys.Fs } {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let area = term_rect(work_rect(app.win_w, app.win_h, list_px(app), app.code_open, app.code_w))
     let shown = if app.code_open { code_width(app.win_w, list_px(app), true, app.code_w) } else { 0.0 }
     let size = app.metrics.grid_for(if shown > 0.0 { shown } else { 400.0 }, area.h)
@@ -178,7 +178,9 @@ fn whole(v: f32) -> u64 {
 fn current_settings(app: App) -> Settings {
     let font: u64 = 8u64
     while font < 32u64 && font.to_f32() < app.font_pt { font += 1u64 }
-    Settings { theme: app.theme, font, shell: app.profile, motion: app.motion, sidebar: app.side_on, notify: app.notify, list: whole(app.list_w), panel: whole(app.code_w), effects: app.effects, image: app.bg_path.clone(), auto_panel: app.auto_panel, fetch: app.fetch, cursor: app.cursor, font_family: app.font_id, ui_flags: app.ui_flags, tabs_top: app.tabs_top, notify_secs: app.notify_secs, prompt: app.prompt.clone(), smooth: app.smooth }
+    let tname = resolve_palette(app.theme, app.extra_themes, empty_colors()).name.clone()
+    let sname = any_profile_name(app.profile, app.profiles)
+    Settings { theme: app.theme, theme_name_str: tname, font, shell: app.profile, shell_name_str: sname, motion: app.motion, sidebar: app.side_on, notify: app.notify, list: whole(app.list_w), panel: whole(app.code_w), effects: app.effects, image: app.bg_path.clone(), auto_panel: app.auto_panel, fetch: app.fetch, cursor: app.cursor, font_family: app.font_id, ui_flags: app.ui_flags, tabs_top: app.tabs_top, notify_secs: app.notify_secs, prompt: app.prompt.clone(), smooth: app.smooth, bg_opacity: app.bg_opacity, ligatures: app.ligatures, cmd_notice_secs: app.cmd_notice_secs, dropdown_hotkey: app.dropdown_hotkey.clone(), dropdown_height: app.dropdown_height, colors: app.custom_colors, shortcuts: app.raw_shortcuts.clone() }
 }
 
 fn tabs_text(app: App) -> str {
@@ -216,8 +218,74 @@ fn saved_text(path: str) -> str needs { std.sys.Fs } {
     }
 }
 
+/// Writes a `.json` file for every built-in theme if missing, then loads EVERY `*.json` in `%APPDATA%\yuukii\themes`.
+fn seed_and_load_themes(mut app: App) needs { Native, std.sys.Fs } {
+    let out: Vec<Palette> = Vec.new<Palette>()
+    if app.home.len() == 0u64 {
+        app.extra_themes = move out
+        return
+    }
+    let dir = "${app.home}\\themes"
+    try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => {} }
+    let existing = list_json_files(dir)
+    if existing.len() == 0u64 {
+        for i in 0u64..THEME_COUNT {
+            let p = palette(i)
+            let path = "${dir}\\${theme_file_stem(p.name)}.json"
+            if !there(path) {
+                try { std.sys.write_text(path, write_theme_json(p))? } catch { std.sys.IoError { .. } => {} }
+            }
+        }
+    }
+    let files = list_json_files(dir)
+    for file in files {
+        let raw = saved_text("${dir}\\${file}")
+        let stem = try { std.text.rsplit_once(file, ".")?.before } catch { std.NotFound => file.clone() }
+        if parse_theme_json(raw, stem) is .Some(pal) {
+            out.push(pal)
+        }
+    }
+    app.extra_themes = move out
+}
+
+fn load_extra_themes(mut app: App) needs { Native, std.sys.Fs } {
+    seed_and_load_themes(mut app)
+}
+
+/// Loads custom shell profiles from `%APPDATA%\yuukii\profiles.json` (or `profiles.txt`).
+fn load_custom_profiles(mut app: App) needs { std.sys.Fs } {
+    if app.home.len() == 0u64 {
+        app.profiles = Vec.new<CustomProfile>()
+        return
+    }
+    let text = saved_text("${app.home}\\profiles.json")
+    let raw = if text.len() > 0u64 { text } else { saved_text("${app.home}\\profiles.txt") }
+    app.profiles = parse_profiles(raw)
+}
+
+/// Registers or clears the global drop-down hotkey on the native window.
+fn apply_hotkey(mut app: App, sh: ui.Window) needs { Native, ui.WindowHost } {
+    let spec = std.text.trim(app.dropdown_hotkey)
+    if spec.len() == 0u64 {
+        let _ = Native.yk_hotkey(sh.host_handle(), 0u32, 0u32)
+        app.hotkey_applied = ""
+        return
+    }
+    if hotkey_mods_vk(spec) is .Some((mods, vk)) {
+        if Native.yk_hotkey(sh.host_handle(), mods, vk) == 0u32 {
+            app.notice = "hotkey already in use: ${spec}"
+        } else {
+            app.hotkey_applied = spec
+        }
+    } else {
+        let _ = Native.yk_hotkey(sh.host_handle(), 0u32, 0u32)
+        app.notice = "invalid dropdown_hotkey: ${spec}"
+        app.hotkey_applied = ""
+    }
+}
+
 /// Reads the settings file and writes the Claude Code settings that the prompt passes on.
-fn load(mut app: App, keep_theme: bool, sh: ui.Window) needs { ui.WindowHost, std.sys.Fs } {
+fn load(mut app: App, keep_theme: bool, sh: ui.Window) needs { Native, ui.WindowHost, std.sys.Fs } {
     if app.home.len() == 0u64 { return }
     try {
         std.sys.Fs.make_dir_all(app.home)?
@@ -236,21 +304,45 @@ fn load(mut app: App, keep_theme: bool, sh: ui.Window) needs { ui.WindowHost, st
     } catch {
         std.sys.IoError { .. } => {}
     }
+    load_extra_themes(mut app)
+    load_custom_profiles(mut app)
     // A `settings.txt` and a `posh.txt` of an older build are read once, until the JSON file holds them.
     let text = saved_text("${app.home}\\settings.json")
     let base = current_settings(app)
     base.prompt = plain_line(saved_text("${app.home}\\posh.txt"))
     let s = read_settings(if text.len() > 0u64 { text } else { saved_text("${app.home}\\settings.txt") }, base)
     app.seen = text.clone()
-    if keep_theme { s.theme = app.theme }
+    if keep_theme {
+        s.theme = app.theme
+        s.theme_name_str = ""
+    }
     apply_settings(mut app, s, sh)
     app.code_pin = if app.auto_panel { 0u64 } else { 2u64 }
 }
 
 /// Puts the choices of the file into the running app.
-fn apply_settings(mut app: App, s: Settings, sh: ui.Window) needs { ui.WindowHost } {
+fn apply_settings(mut app: App, s: Settings, sh: ui.Window) needs { Native, ui.WindowHost } {
     app.theme = s.theme
+    if s.theme_name_str.len() > 0u64 && app.extra_themes.len() > 0u64 {
+        for i in 0u64..app.extra_themes.len() {
+            if app.extra_themes[i].name == s.theme_name_str { app.theme = i }
+        }
+    }
     app.profile = s.shell
+    if s.shell_name_str.len() > 0u64 {
+        for i in 0u64..app.profiles.len() {
+            if app.profiles[i].name == s.shell_name_str { app.profile = PROFILE_COUNT + i }
+        }
+    }
+    app.custom_colors = s.colors
+    app.ligatures = s.ligatures
+    app.cmd_notice_secs = s.cmd_notice_secs
+    app.dropdown_height = s.dropdown_height
+    let old_hk = app.dropdown_hotkey.clone()
+    app.dropdown_hotkey = s.dropdown_hotkey.clone()
+    if app.dropdown_hotkey != old_hk { apply_hotkey(mut app, sh) }
+    app.raw_shortcuts = s.shortcuts.clone()
+    app.binds = parse_binds(app.raw_shortcuts)
     app.motion = s.motion
     app.side_on = s.sidebar
     app.fetch = s.fetch
@@ -266,19 +358,22 @@ fn apply_settings(mut app: App, s: Settings, sh: ui.Window) needs { ui.WindowHos
     app.notify_secs = s.notify_secs
     app.prompt = s.prompt.clone()
     app.smooth = s.smooth
+    app.bg_opacity = s.bg_opacity
     app.list_w = s.list.to_f32()
     app.code_w = s.panel.to_f32()
     set_font(mut app, s.font.to_f32(), sh)
-    for k in 0u64..app.panes.len() { apply_theme(mut app.panes[k].state, app.theme) }
-    apply_theme(mut app.code, app.theme)
+    for k in 0u64..app.panes.len() { apply_theme_ex(mut app.panes[k].state, app.theme, app.extra_themes, app.custom_colors) }
+    apply_theme_ex(mut app.code, app.theme, app.extra_themes, app.custom_colors)
 }
 
 /// Takes an edit of `settings.json` while Yuukii runs. True when the file changed.
-fn reload(mut app: App, sh: ui.Window) -> bool needs { ui.WindowHost, std.sys.Fs } {
+fn reload(mut app: App, sh: ui.Window) -> bool needs { Native, ui.WindowHost, std.sys.Fs } {
     if app.home.len() == 0u64 { return false }
     let text = saved_text("${app.home}\\settings.json")
     if text.len() == 0u64 || text == app.seen { return false }
     app.seen = text.clone()
+    load_extra_themes(mut app)
+    load_custom_profiles(mut app)
     let auto = app.auto_panel
     let s = read_settings(text, current_settings(app))
     apply_settings(mut app, s, sh)
@@ -295,16 +390,16 @@ fn restore(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.W
     let tabs = read_tabs(if app.home.len() > 0u64 { saved_text("${app.home}\\tabs.txt") } else { "" })
     let resumed: Vec<str> = Vec.new<str>()
     for i in 0u64..tabs.len() {
-        let dir = if tabs[i].cwd != "." && there(tabs[i].cwd) { tabs[i].cwd.clone() } else { "." }
+        let dir = if tabs[i].cwd != "." && there(tabs[i].cwd) { tabs[i].cwd.clone() } else { app.user_home.clone() }
         let id = if app.panes.len() == 0u64 { 0u64 } else { app.layout.add() }
         add_pane(mut app, mut shells, id, tabs[i].profile, dir, mut sh)
-        let again = dir != "." && !seen(resumed, dir)
+        let again = dir != app.user_home && dir != "." && !seen(resumed, dir)
         if tabs[i].claude && again && shells.len() > 0u64 {
             try { let _ = shells[shells.len() - 1u64].send(std.bytes.of_str("claude --continue\r").view_of())? } catch { std.sys.IoError { .. } => {} }
             resumed.push(dir.clone())
         }
     }
-    if app.panes.len() == 0u64 { add_pane(mut app, mut shells, 0u64, app.profile, ".", mut sh) }
+    if app.panes.len() == 0u64 { add_pane(mut app, mut shells, 0u64, app.profile, app.user_home.clone(), mut sh) }
     app.layout.select(0u64)
 }
 
@@ -347,16 +442,36 @@ fn add_worktree(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh:
     app.notice = "could not make a worktree"
 }
 
-/// Opens the settings file in Notepad. Yuukii reads it at its next start.
-fn open_settings(mut app: App) needs { std.sys.Fs, std.sys.Process } {
+/// Opens the settings file in Notepad. Yuukii reads changes live.
+fn open_settings(mut app: App) needs { Native, std.sys.Fs } {
     if app.home.len() == 0u64 { return }
     save(mut app)
-    let command = std.sys.command("cmd.exe")
-    for a in ["/c", "start", "", "notepad.exe", "${app.home}\\settings.json"] { command.args.push(a.clone()) }
-    command.timeout_ns = 10_000_000_000u64
-    try { let _ = std.sys.Process.run(command)? } catch {
-        std.sys.IoError { .. } => app.notice = "could not open Notepad",
-        std.sys.Nonzero { .. } => app.notice = "could not open Notepad",
+    if Native.yk_open_path(std.bytes.of_str("${app.home}\\settings.json").view_of()) == 0u32 {
+        app.notice = "could not open settings.json"
+    }
+}
+
+/// Opens `%APPDATA%\yuukii\profiles.json`, creating a sample file if missing.
+fn open_profiles_file(mut app: App) needs { Native, std.sys.Fs } {
+    if app.home.len() == 0u64 { return }
+    let path = "${app.home}\\profiles.json"
+    try {
+        std.sys.Fs.make_dir_all(app.home)?
+        if !there(path) { std.sys.write_text(path, SAMPLE_PROFILES)? }
+    } catch { std.sys.IoError { .. } => {} }
+    if Native.yk_open_path(std.bytes.of_str(path).view_of()) == 0u32 {
+        app.notice = "could not open profiles.json"
+    }
+}
+
+/// Opens `%APPDATA%\yuukii\themes` in Explorer using ShellExecuteW, creating a JSON for every theme if needed.
+fn open_themes_dir(mut app: App) needs { Native, std.sys.Fs } {
+    if app.home.len() == 0u64 { return }
+    let dir = "${app.home}\\themes"
+    try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => {} }
+    seed_and_load_themes(mut app)
+    if Native.yk_open_path(std.bytes.of_str(dir).view_of()) == 0u32 {
+        app.notice = "could not open theme folder"
     }
 }
 

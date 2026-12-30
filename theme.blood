@@ -131,3 +131,182 @@ fn contrast(a: u32, b: u32) -> f32 {
     let y = luminance(b)
     if x > y { (x + 0.05) / (y + 0.05) } else { (y + 0.05) / (x + 0.05) }
 }
+
+/// Bit mask for custom color overrides.
+pub const CC_BG: u64 = 1u64
+pub const CC_SURFACE: u64 = 2u64
+pub const CC_TEXT: u64 = 4u64
+pub const CC_MUTED: u64 = 8u64
+pub const CC_ACCENT: u64 = 16u64
+pub const CC_SECOND: u64 = 32u64
+pub const CC_ADDED: u64 = 64u64
+pub const CC_REMOVED: u64 = 128u64
+pub const CC_WARNING: u64 = 256u64
+
+@derive(Copy, Eq)
+pub struct CustomColors {
+    has: u64,
+    bg: u32,
+    surface: u32,
+    text: u32,
+    muted: u32,
+    accent: u32,
+    second: u32,
+    added: u32,
+    removed: u32,
+    warning: u32,
+}
+
+fn empty_colors() -> CustomColors {
+    CustomColors { has: 0u64, bg: 0u32, surface: 0u32, text: 0u32, muted: 0u32, accent: 0u32, second: 0u32, added: 0u32, removed: 0u32, warning: 0u32 }
+}
+
+fn hex_digit(c: std.text.Char) -> Option<u32> {
+    match c {
+        '0' => .Some(0u32), '1' => .Some(1u32), '2' => .Some(2u32), '3' => .Some(3u32), '4' => .Some(4u32),
+        '5' => .Some(5u32), '6' => .Some(6u32), '7' => .Some(7u32), '8' => .Some(8u32), '9' => .Some(9u32),
+        'a' => .Some(10u32), 'b' => .Some(11u32), 'c' => .Some(12u32), 'd' => .Some(13u32), 'e' => .Some(14u32), 'f' => .Some(15u32),
+        'A' => .Some(10u32), 'B' => .Some(11u32), 'C' => .Some(12u32), 'D' => .Some(13u32), 'E' => .Some(14u32), 'F' => .Some(15u32),
+        _ => .None,
+    }
+}
+
+/// Parses `#RRGGBB`, `RRGGBB`, or `0xRRGGBB` into `0xRRGGBB`.
+fn parse_hex_color(raw: str) -> Option<u32> {
+    let s = std.text.trim(raw).clone()
+    if std.text.starts_with(s, "#") { s = s[1u64..s.len()].clone() }
+    else if std.text.starts_with(s, "0x") || std.text.starts_with(s, "0X") { s = s[2u64..s.len()].clone() }
+    if s.len() != 6u64 { return .None }
+    let out: u32 = 0u32
+    for ch in s.chars() {
+        let .Some(d) = hex_digit(ch) else { return .None }
+        out = (out << 4u32) | d
+    }
+    .Some(out)
+}
+
+fn hex_char(v: u32) -> std.text.Char {
+    match v & 0xFu32 {
+        0u32 => '0', 1u32 => '1', 2u32 => '2', 3u32 => '3',
+        4u32 => '4', 5u32 => '5', 6u32 => '6', 7u32 => '7',
+        8u32 => '8', 9u32 => '9', 10u32 => 'A', 11u32 => 'B',
+        12u32 => 'C', 13u32 => 'D', 14u32 => 'E', _ => 'F',
+    }
+}
+
+/// Formats `0xRRGGBB` as `#RRGGBB`.
+fn hex_color(rgb: u32) -> str {
+    let out = "#"
+    for i in 0u64..6u64 {
+        let shift: u32 = ((5u64 - i) * 4u64).to_u32()
+        std.text.push_char(mut out, hex_char(rgb >> shift))
+    }
+    out
+}
+
+/// Applies non-zero overrides from `c` onto `base`.
+fn apply_custom_colors(base: Palette, c: CustomColors) -> Palette {
+    if c.has == 0u64 { return base.clone() }
+    Palette {
+        name: base.name.clone(),
+        light: base.light,
+        bg: if (c.has & CC_BG) != 0u64 { c.bg } else { base.bg },
+        surface: if (c.has & CC_SURFACE) != 0u64 { c.surface } else { base.surface },
+        text: if (c.has & CC_TEXT) != 0u64 { c.text } else { base.text },
+        muted: if (c.has & CC_MUTED) != 0u64 { c.muted } else { base.muted },
+        accent: if (c.has & CC_ACCENT) != 0u64 { c.accent } else { base.accent },
+        second: if (c.has & CC_SECOND) != 0u64 { c.second } else { base.second },
+        added: if (c.has & CC_ADDED) != 0u64 { c.added } else { base.added },
+        removed: if (c.has & CC_REMOVED) != 0u64 { c.removed } else { base.removed },
+        warning: if (c.has & CC_WARNING) != 0u64 { c.warning } else { base.warning },
+    }
+}
+
+/// Reads a JSON theme file from `%APPDATA%\yuukii\themes\*.json`.
+/// Supports either full color keys (`bg`, `surface`, `text`, `muted`, `accent`, `second`, `added`, `removed`, `warning`)
+/// or seed keys (`primary`, `secondary`, `light`).
+fn parse_theme_json(text: str, fallback_name: str) -> Option<Palette> {
+    let name = fallback_name.clone()
+    let light = false
+    let has_primary = false
+    let primary: u32 = 0x7AA2F7u32
+    let secondary: u32 = 0xBB9AF7u32
+    let c = empty_colors()
+    for raw in split(text, '\n') {
+        let pair = split(flat_line(plain_line(raw)), '=')
+        if pair.len() != 2u64 { continue }
+        let k = pair[0u64]
+        let v = pair[1u64]
+        if k == "name" && v.len() > 0u64 { name = v.clone() }
+        else if k == "light" { light = v == "on" || v == "true" }
+        else if k == "primary" {
+            if parse_hex_color(v) is .Some(rgb) { primary = rgb; has_primary = true }
+        } else if k == "secondary" {
+            if parse_hex_color(v) is .Some(rgb) { secondary = rgb }
+        } else if k == "bg" {
+            if parse_hex_color(v) is .Some(rgb) { c.bg = rgb; c.has = c.has | CC_BG }
+        } else if k == "surface" {
+            if parse_hex_color(v) is .Some(rgb) { c.surface = rgb; c.has = c.has | CC_SURFACE }
+        } else if k == "text" {
+            if parse_hex_color(v) is .Some(rgb) { c.text = rgb; c.has = c.has | CC_TEXT }
+        } else if k == "muted" {
+            if parse_hex_color(v) is .Some(rgb) { c.muted = rgb; c.has = c.has | CC_MUTED }
+        } else if k == "accent" {
+            if parse_hex_color(v) is .Some(rgb) { c.accent = rgb; c.has = c.has | CC_ACCENT }
+        } else if k == "second" {
+            if parse_hex_color(v) is .Some(rgb) { c.second = rgb; c.has = c.has | CC_SECOND }
+        } else if k == "added" {
+            if parse_hex_color(v) is .Some(rgb) { c.added = rgb; c.has = c.has | CC_ADDED }
+        } else if k == "removed" {
+            if parse_hex_color(v) is .Some(rgb) { c.removed = rgb; c.has = c.has | CC_REMOVED }
+        } else if k == "warning" {
+            if parse_hex_color(v) is .Some(rgb) { c.warning = rgb; c.has = c.has | CC_WARNING }
+        }
+    }
+    if !has_primary && c.has == 0u64 { return .None }
+    let bg = if (c.has & CC_BG) != 0u64 { c.bg } else if light { mix(0xFAFAF7u32, primary, 2u32) } else { mix(0x0D0E11u32, primary, 4u32) }
+    let surface = if (c.has & CC_SURFACE) != 0u64 { c.surface } else if light { 0xFFFFFFu32 } else if luminance(secondary) < 0.03 { secondary } else { mix(0x171920u32, primary, 7u32) }
+    let text_c = if light { 0x1C1D21u32 } else { mix(0xE9EAEEu32, primary, 6u32) }
+    let base = Palette {
+        name,
+        light,
+        bg,
+        surface,
+        text: readable(text_c, bg, surface, light),
+        muted: readable(mix(secondary, 0x9A9FAAu32, 50u32), bg, surface, light),
+        accent: readable(primary, bg, surface, light),
+        second: readable(secondary, bg, surface, light),
+        added: readable(if light { 0x12703Cu32 } else { 0x5FD38Du32 }, bg, surface, light),
+        removed: readable(if light { 0xB3263Eu32 } else { 0xF7768Eu32 }, bg, surface, light),
+        warning: readable(if light { 0x8A5A00u32 } else { 0xE5C07Bu32 }, bg, surface, light),
+    }
+    .Some(apply_custom_colors(base, c))
+}
+
+/// Safe lowercase filename stem for a theme name (e.g. `"tokyo night"` -> `"tokyo-night"`).
+fn theme_file_stem(name: str) -> str {
+    let out = ""
+    for c in std.text.lower(name).chars() {
+        if c == ' ' { std.text.push_char(mut out, std.text.Char('-')) }
+        else if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+            std.text.push_char(mut out, c)
+        }
+    }
+    if out.len() == 0u64 { "theme" } else { out }
+}
+
+/// Serializes a `Palette` as a clean human-editable JSON theme file.
+fn write_theme_json(p: Palette) -> str {
+    "{\n  \"name\": ${json_text(p.name)},\n  \"light\": ${p.light},\n  \"bg\": ${json_text(hex_color(p.bg))},\n  \"surface\": ${json_text(hex_color(p.surface))},\n  \"text\": ${json_text(hex_color(p.text))},\n  \"muted\": ${json_text(hex_color(p.muted))},\n  \"accent\": ${json_text(hex_color(p.accent))},\n  \"second\": ${json_text(hex_color(p.second))},\n  \"added\": ${json_text(hex_color(p.added))},\n  \"removed\": ${json_text(hex_color(p.removed))},\n  \"warning\": ${json_text(hex_color(p.warning))}\n}\n"
+}
+
+/// Returns the palette for index `i` (uses loaded theme JSON files when available, else built-ins),
+/// with any user `custom_colors` overrides applied.
+fn resolve_palette(i: u64, extras: Vec<Palette>, colors: CustomColors) -> Palette {
+    let base = if extras.len() > 0u64 {
+        extras[i % extras.len()].clone()
+    } else {
+        palette(i)
+    }
+    apply_custom_colors(base, colors)
+}

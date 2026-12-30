@@ -27,11 +27,15 @@ struct Pane {
     /// Character counts of recent typed or pasted chunks for Ctrl+Z undo.
     undo_len: Vec<u64>,
     undo_at: u64,
+    /// Command-end notice tracking and progress bar (0 none, 1..100 percent, -1 indeterminate).
+    cmd_start_ns: u64,
+    was_busy: bool,
+    progress: i32,
 }
 
 /// What a click outside the work area asks for.
 @derive(Copy, Eq)
-enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings }
+enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose }
 
 /// The draw model. The shell sessions are linear, so `draw` cannot hold them: they sit in a separate list at the same index as `panes`.
 struct App {
@@ -143,6 +147,8 @@ struct App {
     cursor: u64,
     /// The background picture: its file, the uploaded picture and its size. `bg_load` asks `pump` to read the file.
     bg_path: str, bg_id: ui.ImageId, bg_w: u64, bg_h: u64, bg_load: bool,
+/// How strong the picture shows, in percent (`background_opacity`).
+bg_opacity: u64,
     /// Frames of a GIF, the one that shows and when the first one showed.
     bg_frames: u64, bg_frame: u64, bg_ns: u64,
     /// Google Fonts mono choice (0 default, 1..9 curated mono fonts), pending download and auto-apply ids.
@@ -160,6 +166,38 @@ struct App {
     set_open: bool, pull: u64, own_tabs: bool,
     /// Optional bar/footer readouts bitmask (`UI_LIMIT`, `UI_USAGE`, `UI_CLOCK`, `UI_FILE`, `UI_LINES`).
     ui_flags: u64,
+    /// Theme files loaded from `%APPDATA%\yuukii\themes\*.json` and custom color overrides.
+    extra_themes: Vec<Palette>,
+    custom_colors: CustomColors,
+    /// Custom shell profiles loaded from `%APPDATA%\yuukii\profiles.json`.
+    profiles: Vec<CustomProfile>,
+    /// Custom shortcut strings and parsed bindings.
+    raw_shortcuts: Vec<str>,
+    binds: Vec<KeyBind>,
+    /// Font ligatures preference (stored for host renderer support), command-end notice threshold, drop-down hotkey.
+    ligatures: bool,
+    cmd_notice_secs: u64,
+    dropdown_hotkey: str,
+    dropdown_height: u64,
+    hotkey_applied: str,
+    /// Flat themed link hover tooltip shown in the bottom `foot` panel.
+    hover_text: str,
+    hover_pane: u64,
+    hover_top: bool,
+    hover_is_url: bool,
+    /// Inline Find bar state rendered in the bottom `foot` panel instead of `ui.terminal`'s floating pill.
+    find_on: bool,
+    find_pane: u64,
+    find_query: str,
+    find_count: u64,
+    find_active: u64,
+    find_case: bool,
+    /// Pending screen position to apply once the torn-off window presents its first frame.
+    pending_pos: bool,
+    pending_x: i32,
+    pending_y: i32,
+    /// Default opening folder (`%USERPROFILE%`, or `"."`).
+    user_home: str,
 }
 
 const LIGHT_GREEN: u32 = 0x3FD07Au32
@@ -190,8 +228,16 @@ fn vt_rgb(rgb: u32) -> vt.Rgb {
     vt.Rgb { r: ((rgb >> 16u32) & 0xFFu32).to_u8(), g: ((rgb >> 8u32) & 0xFFu32).to_u8(), b: (rgb & 0xFFu32).to_u8() }
 }
 
+fn cur_pal(app: App) -> Palette {
+    resolve_palette(app.theme, app.extra_themes, app.custom_colors)
+}
+
 fn apply_theme(mut state: ui.terminal.PaneState, index: u64) {
-    let p = palette(index)
+    apply_theme_ex(mut state, index, Vec.new<Palette>(), empty_colors())
+}
+
+fn apply_theme_ex(mut state: ui.terminal.PaneState, index: u64, extras: Vec<Palette>, colors: CustomColors) {
+    let p = resolve_palette(index, extras, colors)
     let t = if p.light { ui.terminal.Theme.light() } else { ui.terminal.Theme.dark() }
     t.fg = vt_rgb(p.text)
     t.bg = vt_rgb(p.bg)
@@ -234,7 +280,7 @@ fn cell(mut v: ui.View<Msg>, key: str, text: str, cw: f32, st: ui.StyleId) {
 
 /// One of the three buttons of the window, at the right end of the bar. 46 points wide, as `native/win.c` expects.
 fn window_button(app: App, mut v: ui.View<Msg>, key: str, mark: str, tone: u32, cmd: u64) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let mono = ui.Font { face: app.face, size_pt: 15.0, explicit_face: true }
     let st = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(tone)), color: .Some(ink(tone)), hover_color: .Some(ink(p.bg)), pressed_opacity: .Some(0.6), font: mono, animate: true })
     v.row(key, ui.Box { w: ui.Sizing.Fixed { pt: 46.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: st, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
@@ -253,16 +299,44 @@ fn list_px(app: App) -> f32 { if app.tabs_top { 0.0 } else { list_width(app.side
 const PLUS_W: f32 = 28.0
 const PICK_W: f32 = 60.0
 
-/// Width of one tab in the bar. They share the room between the shell button and the clock.
-fn top_tab_w(app: App, cw: f32) -> f32 {
-    // shortcut: more than about 12 shells on a 1200 pt window run past the room; add scrolling when somebody needs it.
-    let room = app.win_w - RAIL_W - GAP - shell_width(app, cw) - PLUS_W - 260.0
-    let want: f32 = 150.0
-    for k in 0u64..app.panes.len() {
-        let need = cell_px(bare_title(app.panes[k].context), cw) - 20.0 + 96.0
-        if need > want { want = need }
+/// Short tab label: `"CODEX | dheem"`, `"CLAUDE | yuukii"`, `"PWSH | dheem"`, etc.
+fn tab_title(app: App, k: u64) -> str {
+    let tool = tool_at(app.claude, k)
+    let tag = if tool == 1u64 { "CLAUDE" }
+        else if tool == 2u64 { "CODEX" }
+        else if tool == 3u64 { "AGY" }
+        else { tool_tag(0u64, app.panes[k].profile) }
+    "${tag} | ${folder_of(app.panes[k].cwd)}"
+}
+
+/// Natural width of tab `i` fitted to its own label (`lamp`, `"TOOL | folder"`, optional close `×`).
+fn tab_natural_w(app: App, i: u64, cw: f32) -> f32 {
+    if i >= app.layout.count() {
+        return clamp_to(cell_px("settings", cw) + 52.0, 96.0, 180.0)
     }
-    clamp_to(room / tab_count(app).to_f32(), 64.0, if want > 320.0 { 320.0 } else { want })
+    let id = app.layout.id_at(i)
+    if find(app, id) is .Some(k) {
+        let label = tab_title(app, k)
+        let need = 12.0 + 10.0 + (cell_px(label, cw) - 16.0) + 24.0 + 18.0
+        return clamp_to(need, 84.0, 320.0)
+    }
+    120.0
+}
+
+/// Dynamic width of tab `i` in the top bar: fits its own name, shrinking proportionally only if the bar is full.
+fn tab_w_at(app: App, i: u64, cw: f32) -> f32 {
+    let n = tab_count(app)
+    if n == 0u64 { return 120.0 }
+    let room = clamp_to(app.win_w - RAIL_W - GAP - shell_width(app, cw) - PLUS_W - 260.0, 120.0, app.win_w)
+    let total: f32 = 0.0
+    for j in 0u64..n { total += tab_natural_w(app, j, cw) }
+    let nat = tab_natural_w(app, i, cw)
+    if total <= room || total <= 0.0 { nat } else { clamp_to(nat * room / total, 56.0, nat) }
+}
+
+/// Fallback average width of one tab.
+fn top_tab_w(app: App, cw: f32) -> f32 {
+    tab_w_at(app, 0u64, cw)
 }
 
 /// The shells, and the settings tab while it is open.
@@ -275,20 +349,25 @@ fn in_settings(app: App) -> bool { app.menu == 3u64 || app.menu == 5u64 || app.m
 fn tab_at(app: App, x: f32, y: f32) -> Option<u64> {
     let cw = app.metrics.cell_w / app.font_pt * 13.0
     let from = bar_left(app) - strip_w(app, cw)
-    let n = if app.tabs_top {
+    if app.tabs_top {
         if y < 0.0 || y >= NAV_H || x < from || app.shell_list { return .None }
-        ((x - from) / top_tab_w(app, cw)).to_u64()
-    } else {
-        if x < 0.0 || x >= list_px(app) || y < NAV_H { return .None }
-        ((y - NAV_H) / (if app.side_on { 28.0 } else { 32.0 })).to_u64()
+        let cur = from
+        for i in 0u64..tab_count(app) {
+            let tw = tab_w_at(app, i, cw)
+            if x >= cur && x < cur + tw { return .Some(i) }
+            cur += tw
+        }
+        return .None
     }
+    if x < 0.0 || x >= list_px(app) || y < NAV_H { return .None }
+    let n = ((y - NAV_H) / (if app.side_on { 28.0 } else { 32.0 })).to_u64()
     if n < tab_count(app) { .Some(n) } else { .None }
 }
 
 /// The tab of the settings page, after the shells. `top` is the bar, else the sidebar, wide or folded.
 fn settings_entry(app: App, mut v: ui.View<Msg>, w: f32, h: f32, top: bool) {
     if !app.set_open { return }
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let on = in_settings(app)
     let box = v.style(ui.Style { bg: .Some(ink(if on { p.bg } else { p.surface })), hover_bg: .Some(ink(p.bg)), border: .Some(ink(if on { p.accent } else { p.surface })), border_w: 1.0, color: .Some(ink(p.text)), font: mono, clip_children: true, animate: true, fade_enter: true })
@@ -309,9 +388,20 @@ fn settings_entry(app: App, mut v: ui.View<Msg>, w: f32, h: f32, top: bool) {
 
 /// A tab that was let go outside of the window: it moves to a window of its own. A running program cannot
 /// move between windows, so a busy shell stays here and the new window gets a fresh shell in the same folder.
+const SETTINGS_SHELL: u32 = 999u32
+
 fn tear_off(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, n: u64, mut sh: ui.Window) -> bool needs { Native, ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Fs } {
     if n >= app.layout.count() {
-        if Native.yk_new(std.bytes.of_str(".").view_of(), PROFILE_COUNT.to_u32()) != 0u32 {
+        if Native.yk_dock_at_cursor(std.bytes.of_str(app.user_home).view_of(), SETTINGS_SHELL) != 0u32 {
+            app.set_open = false
+            app.menu = 0u64
+            // If this pulled-out window only existed for Settings, close it after docking back.
+            if !app.own_tabs && app.layout.count() <= 1u64 {
+                if find(app, app.layout.focused()) is .Some(fk) && !busy(app, fk) { return false }
+            }
+            return true
+        }
+        if Native.yk_new_at(std.bytes.of_str(app.user_home).view_of(), SETTINGS_SHELL, 1u32) != 0u32 {
             app.set_open = false
             app.menu = 0u64
         }
@@ -319,21 +409,31 @@ fn tear_off(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, n: u64, mut
     }
     let id = app.layout.id_at(n)
     let .Some(k) = find(app, id) else { return true }
-    if Native.yk_new(std.bytes.of_str(app.panes[k].cwd).view_of(), app.panes[k].profile.to_u32()) == 0u32 {
-        app.notice = "could not open a new window"
-        return true
+    let docked = Native.yk_dock_at_cursor(std.bytes.of_str(app.panes[k].cwd).view_of(), app.panes[k].profile.to_u32()) != 0u32
+    if !docked {
+        if Native.yk_new_at(std.bytes.of_str(app.panes[k].cwd).view_of(), app.panes[k].profile.to_u32(), 1u32) == 0u32 {
+            app.notice = "could not open a new window"
+            return true
+        }
     }
     if busy(app, k) {
-        app.notice = "new window opened. this shell stays: it still runs a program"
+        app.notice = if docked { "docked into other window. this shell stays: it still runs a program" } else { "new window opened. this shell stays: it still runs a program" }
     } else if app.layout.count() > 1u64 {
         return close_pane(mut app, mut shells, id, mut sh)
+    } else if docked {
+        // Re-docked the last idle tab of this window into another Yuukii window: close this empty window.
+        return false
     }
     true
 }
 
 /// Width of the tab strip in the bar: the tabs and `+`, or the shell types while the list is open.
 fn strip_w(app: App, cw: f32) -> f32 {
-    if !app.tabs_top { 0.0 } else if app.shell_list { PICK_W * PROFILE_COUNT.to_f32() } else { top_tab_w(app, cw) * tab_count(app).to_f32() + PLUS_W }
+    if !app.tabs_top { return 0.0 }
+    if app.shell_list { return PICK_W * PROFILE_COUNT.to_f32() }
+    let sum: f32 = PLUS_W
+    for i in 0u64..tab_count(app) { sum += tab_w_at(app, i, cw) }
+    sum
 }
 
 fn shell_width(app: App, cw: f32) -> f32 {
@@ -376,7 +476,7 @@ fn state_text(app: App, k: u64, p: Palette) -> (str, u32) {
 
 /// One compact entry of the list: tool tag, state light, context, and close button on the active pane.
 fn entry(app: App, mut v: ui.View<Msg>, i: u64, h: f32) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let glide: ui.Transition = if app.drag > 0u64 { ui.Transition.Snap } else { ui.Transition.Curve(motion.SETTLE.enter) }
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let id = app.layout.id_at(i)
@@ -446,7 +546,7 @@ fn scr(app: App, text: str, since_ns: u64) -> str {
 
 /// `5h ▬▬▬── 68% (1h29m)`: the used part in the accent, orange from 70 and red from 85.
 fn gauge(app: App, mut v: ui.View<Msg>, label: str, percent: u64, reset: str, bars: bool) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let dim = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono })
     let faint = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono, opacity: 0.55 })
@@ -485,7 +585,7 @@ fn running_tool(app: App) -> u64 {
 /// then at the right the changed lines and the AI tool of these numbers (a click shows the next one). What has no room is left out.
 /// `account` or `settings` on the bottom line. A second click closes the page.
 fn foot_button(app: App, mut v: ui.View<Msg>, text: str, cw: f32, id: u64, on: bool, solid: u32) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let back = mix(p.surface, p.warning, solid)
     let fore = mix(p.muted, on_color(p.warning), solid)
     let st = v.style(ui.Style { bg: .Some(ink(if on { p.accent } else { back })), hover_bg: .Some(ink(p.accent)), color: .Some(ink(if on { p.bg } else { fore })), hover_color: .Some(ink(p.bg)), pressed_opacity: .Some(0.6), font: ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }, animate: true })
@@ -496,7 +596,7 @@ fn foot_button(app: App, mut v: ui.View<Msg>, text: str, cw: f32, id: u64, on: b
 }
 
 fn foot(app: App, mut v: ui.View<Msg>, w: f32) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let back = v.style(ui.Style { bg: .Some(ink(p.surface)), clip_children: true })
     let dim = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono })
@@ -506,8 +606,8 @@ fn foot(app: App, mut v: ui.View<Msg>, w: f32) {
     let tool = shown_tool(app.limits, app.lim_pick, running_tool(app))
     let bars = w >= 760.0
     let words = w >= 620.0
-    let account = if words { "♙ account" } else { "♙" }
-    let settings = if words { "⚙ settings" } else { "⚙" }
+    let account = if words { "account" } else { "acc" }
+    let settings = if words { "settings" } else { "set" }
     let left = w - 16.0 - cell_px(account, cw) - cell_px(settings, cw) - 24.0 - 2.0 * (cw + 12.0) - (if tool > 0u64 { cell_px(tool_name(tool), cw) - 20.0 + 12.0 } else { 0.0 })
     // Room goes first to the limit that resets soonest.
     let five = limit_of(app.limits, tool, 0u64)
@@ -562,12 +662,53 @@ fn foot(app: App, mut v: ui.View<Msg>, w: f32) {
         dim = v.style(ui.Style { color: .Some(ink(mix(p.muted, on_color(p.warning), solid))), font: mono })
         accent = v.style(ui.Style { color: .Some(ink(mix(p.accent, on_color(p.warning), solid))), font: mono })
     }
-    v.row("foot", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: FOOT_H - GAP }, style: back, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0), gap: 12.0 }) { mut v =>
-        if news.len() > 0u64 {
+    // Priority in the bottom panel: Find bar > notice/waiting > hovered link > limits & context.
+    let show_hover = !app.find_on && news.len() == 0u64 && app.hover_text.len() > 0u64
+    if app.find_on || show_hover {
+        show_five = false
+        show_week = false
+        show_context = false
+    }
+    if app.find_on {
+        back = v.style(ui.Style { bg: .Some(ink(mix(p.surface, p.accent, 18u32))), clip_children: true })
+    }
+    v.row("foot", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: FOOT_H - GAP }, style: back, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0), gap: 10.0 }) { mut v =>
+        if app.find_on {
+            let fbtn = v.style(ui.Style { color: .Some(ink(p.muted)), hover_color: .Some(ink(p.text)), font: mono })
+            let fcase = v.style(ui.Style { color: .Some(ink(if app.find_case { p.accent } else { p.muted })), font: mono })
+            let label = if app.find_query.len() > 0u64 { "find: ${app.find_query}_" } else { "find: _" }
+            let count_txt = if app.find_query.len() == 0u64 { "" } else if app.find_count == 0u64 { "0/0" } else { "${app.find_active + 1u64}/${app.find_count}" }
+            v.row("find_bar:${label}:${count_txt}", ui.Box { h: ui.Sizing.Fixed { pt: 18.0 }, align: ui.Align.Center, gap: 8.0 }) { mut v =>
+                v.text("q", label, accent)
+                if count_txt.len() > 0u64 { v.text("c", count_txt, dim) }
+                v.row("fc", ui.Box { w: ui.Sizing.Fixed { pt: 22.0 }, h: ui.Sizing.Fixed { pt: 18.0 }, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                    v.on_click(.FindCase)
+                    v.text("t", if app.find_case { "AA" } else { "Aa" }, fcase)
+                }
+                v.row("fp", ui.Box { w: ui.Sizing.Fixed { pt: 18.0 }, h: ui.Sizing.Fixed { pt: 18.0 }, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                    v.on_click(.FindPrev)
+                    v.text("t", "↑", fbtn)
+                }
+                v.row("fn", ui.Box { w: ui.Sizing.Fixed { pt: 18.0 }, h: ui.Sizing.Fixed { pt: 18.0 }, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                    v.on_click(.FindNext)
+                    v.text("t", "↓", fbtn)
+                }
+                v.row("fx", ui.Box { w: ui.Sizing.Fixed { pt: 18.0 }, h: ui.Sizing.Fixed { pt: 18.0 }, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                    v.on_click(.FindClose)
+                    v.text("t", "×", fbtn)
+                }
+            }
+        } else if news.len() > 0u64 {
             let warn = v.style(ui.Style { color: .Some(ink(mix(p.surface, on_color(p.warning), solid))), font: mono })
             v.row("news:${cell_px(news, cw)}", ui.Box { w: ui.Sizing.Fixed { pt: cell_px(news, cw) }, h: ui.Sizing.Fixed { pt: 18.0 }, align: ui.Align.Center }) { mut v =>
                 if calls { v.on_click(.Waiting) }
                 v.text("t", news, warn)
+            }
+        } else if show_hover {
+            let tip_txt = v.style(ui.Style { color: .Some(ink(p.text)), font: mono })
+            v.row("hover_foot:${app.hover_text}", ui.Box { h: ui.Sizing.Fixed { pt: 18.0 }, align: ui.Align.Center, gap: 10.0 }) { mut v =>
+                v.text("u", app.hover_text, tip_txt)
+                v.text("h", "ctrl+click", dim)
             }
         }
         if five is .Some(n) && show_five { gauge(app, mut v, "5h", n, five_at, bars) }
@@ -598,7 +739,7 @@ fn foot(app: App, mut v: ui.View<Msg>, w: f32) {
 
 /// One entry of the folded sidebar: the icon, in the color of its state.
 fn rail_entry(app: App, mut v: ui.View<Msg>, i: u64) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let id = app.layout.id_at(i)
     let on = i == app.layout.active && !in_settings(app)
     if find(app, id) is .Some(k) {
@@ -625,7 +766,7 @@ fn labelled(mut v: ui.View<Msg>, text: str, st: ui.StyleId) {
 
 /// One row of the drop down menu.
 fn choice(app: App, mut v: ui.View<Msg>, key: str, text: str, w: f32, msg: Msg, n: u64) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let at = entered(app.fx, n)
     let st = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.accent)), color: .Some(ink(p.text)), hover_color: .Some(ink(p.bg)), font: ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }, clip_children: true, fade_enter: true, fade_exit: true, enter_dy: -8.0, animate: true, opacity: at, transition: ui.Transition.Curve(motion.Spring { duration: 0.15, bounce: 0.0 }), pressed_opacity: .Some(0.6) })
     v.row(key, ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: 24.0 }, style: st, align: ui.Align.Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
@@ -636,7 +777,7 @@ fn choice(app: App, mut v: ui.View<Msg>, key: str, text: str, w: f32, msg: Msg, 
 
 /// A shell type in the folded sidebar or in the bar. The whole name, never cut.
 fn shell_pick(app: App, mut v: ui.View<Msg>, i: u64, w: f32, h: f32) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let st = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.accent)), color: .Some(ink(p.text)), hover_color: .Some(ink(p.bg)), font: ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }, clip_children: true, fade_enter: true, animate: true, pressed_opacity: .Some(0.6) })
     v.row("pick${i}", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: st, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
         v.on_click(.NewShell(i))
@@ -646,7 +787,7 @@ fn shell_pick(app: App, mut v: ui.View<Msg>, i: u64, w: f32, h: f32) {
 
 /// One tab in the bar: the tool or shell, its lamp, the folder when there is room, and `×` on the active one.
 fn top_tab(app: App, mut v: ui.View<Msg>, i: u64, w: f32, cw: f32) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let id = app.layout.id_at(i)
     let on = i == app.layout.active && !in_settings(app)
@@ -657,15 +798,12 @@ fn top_tab(app: App, mut v: ui.View<Msg>, i: u64, w: f32, cw: f32) {
         let lamp = v.style(ui.Style { color: .Some(ink(light(app, k))), font: mono })
         let name = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono })
         let x = v.style(ui.Style { color: .Some(ink(p.muted)), hover_bg: .Some(ink(p.removed)), hover_color: .Some(ink(p.bg)), pressed_opacity: .Some(0.6), font: mono, animate: true })
-        v.row("top${id}", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: box, align: ui.Align.Center, pad: ui.Insets.xy(6.0, 0.0), gap: 6.0 }) { mut v =>
+        v.row("top${id}:${w.to_u64()}", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: box, align: ui.Align.Center, pad: ui.Insets.xy(6.0, 0.0), gap: 6.0 }) { mut v =>
             v.on_click(.Select(i))
-            let tag = tool_tag(tool, app.panes[k].profile)
-            v.row("mark", ui.Box { w: ui.Sizing.Fixed { pt: cell_px(tag, cw) - 20.0 } }) { mut v => v.text("i:${tool}", tag, mark) }
+            let label = tab_title(app, k)
             v.row("lamp", ui.Box { w: ui.Sizing.Fixed { pt: 10.0 } }) { mut v => v.text("l:${lamp_of(app, k)}", lamp_of(app, k), lamp) }
             v.row("name", ui.Box { w: ui.Sizing.Fill }) { mut v =>
-                // The place for the name: the tab less its pad, tag, light, close button and gaps.
-                let space = w - 12.0 - (cell_px(tag, cw) - 20.0) - 10.0 - 24.0 - 18.0
-                if space > cw { v.text("t", words_in(bare_title(app.panes[k].context), (space / cw).to_u64()), name) }
+                v.text("t:${label}", label, if tool > 0u64 { mark } else { name })
             }
             if on && w >= 84.0 {
                 v.row("close", ui.Box { w: ui.Sizing.Fixed { pt: 24.0 }, h: ui.Sizing.Fixed { pt: 24.0 }, style: x, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
@@ -684,7 +822,7 @@ fn popup_rect(_app: App) -> Rect {
 
 /// Dedicated Account tab in the main work area.
 fn account_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let open = entered(app.fx, 0u64)
     let page = v.style(ui.Style { scale: 0.98 + 0.02 * open, anchor_x: 0.0, anchor_y: 0.0, opacity: open, bg: .Some(ink(p.bg)), border: .Some(ink(p.accent)), border_w: 1.0, color: .Some(ink(p.text)), font: mono, clip_children: true, fade_enter: true })
@@ -723,7 +861,7 @@ fn account_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
 
 /// Dedicated Settings tab in the main work area (general, appearance, effects, google mono fonts).
 fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let open = entered(app.fx, 0u64)
     let page = v.style(ui.Style { scale: 0.98 + 0.02 * open, anchor_x: 0.0, anchor_y: 0.0, opacity: open, bg: .Some(ink(p.bg)), border: .Some(ink(p.accent)), border_w: 1.0, color: .Some(ink(p.text)), font: mono, clip_children: true, fade_enter: true })
@@ -736,10 +874,10 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let row_w = col_w - 16.0
     v.col("settings_tab", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: page }) { mut v =>
         v.row("set_head", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 32.0 }, style: head, pad: ui.Insets.xy(16.0, 0.0), align: ui.Align.Center, justify: ui.Justify.SpaceBetween }) { mut v =>
-            v.text("title", "⚙ settings", head)
+            v.text("title", "settings", head)
             v.row("close_set", ui.Box { w: ui.Sizing.Fixed { pt: 96.0 }, h: ui.Sizing.Fixed { pt: 22.0 }, style: btn, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
                 v.on_click(.ShutSettings)
-                v.text("t", "× close", btn)
+                v.text("t", "close", btn)
             }
         }
         v.scroll("set_body", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, pad: ui.Insets.xy(24.0, 16.0), gap: 16.0 }) { mut v =>
@@ -747,53 +885,77 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                 v.col("left_col", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, gap: 16.0 }) { mut v =>
                     v.col("act_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
                         v.text("lbl", "  actions", muted)
-                        choice(app, mut v, "all", "⌕ all commands   Ctrl+Shift+P", row_w, .Do(Cmd.Palette), 0u64)
-                        choice(app, mut v, "theme", "◈ theme: ${p.name}  >", row_w, .Themes, 1u64)
-                        choice(app, mut v, "bg", "▣ choose background image", row_w, .BgPick, 2u64)
-                        if app.bg_path.len() > 0u64 { choice(app, mut v, "bgx", "× remove background image", row_w, .BgClear, 2u64) }
-                        choice(app, mut v, "posh", "◆ prompt theme (oh my posh)", row_w, .PromptTheme, 3u64)
-                        choice(app, mut v, "tree", "⑂ new worktree shell", row_w, .Worktree, 4u64)
-                        choice(app, mut v, "file", "≡ open settings file", row_w, .OpenSettings, 5u64)
+                        choice(app, mut v, "all", "> all commands   Ctrl+Shift+P", row_w, .Do(Cmd.Palette), 0u64)
+                        choice(app, mut v, "theme", "> theme: ${p.name}", row_w, .Themes, 1u64)
+                        choice(app, mut v, "bg", "> choose background image", row_w, .BgPick, 2u64)
+                        if app.bg_path.len() > 0u64 { choice(app, mut v, "bgx", "> remove background image", row_w, .BgClear, 2u64) }
+                        opacity_slider(app, mut v, row_w)
+                        choice(app, mut v, "posh", "> prompt theme (oh my posh)", row_w, .PromptTheme, 3u64)
+                        choice(app, mut v, "tdir", "> open theme folder", row_w, .OpenThemesDir, 4u64)
+                        choice(app, mut v, "prof", "> open profiles file", row_w, .OpenProfiles, 5u64)
+                        choice(app, mut v, "tree", "> new worktree shell", row_w, .Worktree, 6u64)
+                        choice(app, mut v, "detach", "> detach tab to window", row_w, .Detach, 7u64)
+                        choice(app, mut v, "file", "> open settings file", row_w, .OpenSettings, 8u64)
                     }
                     v.col("look_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
                         v.text("lbl", "  appearance", muted)
-                        choice(app, mut v, "shell", "⌥ new shells: ${profile_name(app.profile)}", row_w, .NextShell, 0u64)
-                        choice(app, mut v, "tabs", "◫ tabs: ${if app.tabs_top { "on top" } else { "on the side" }}", row_w, .TabsTop, 1u64)
-                        choice(app, mut v, "cursor", "▮ cursor: ${if app.cursor == 1u64 { "bar |" } else if app.cursor == 2u64 { "underline _" } else { "block" }}", row_w, .Cursor, 2u64)
+                        choice(app, mut v, "shell", "> new shells: ${any_profile_name(app.profile, app.profiles)}", row_w, .NextShell, 0u64)
+                        choice(app, mut v, "tabs", "> tabs: ${if app.tabs_top { "on top" } else { "on the side" }}", row_w, .TabsTop, 1u64)
+                        choice(app, mut v, "cursor", "> cursor: ${if app.cursor == 1u64 { "bar" } else if app.cursor == 2u64 { "underline" } else { "block" }}", row_w, .Cursor, 2u64)
+                        choice(app, mut v, "liga", "> ligatures (pref): ${onoff(app.ligatures)}", row_w, .Ligatures, 3u64)
                     }
                     v.col("switch_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
                         v.text("lbl", "  on / off", muted)
-                        choice(app, mut v, "code", "⟨⟩ code panel: ${if app.code_open { "open" } else { "closed" }}", row_w, .CodePanel, 0u64)
-                        choice(app, mut v, "auto", "⟨⟩ panel opens itself: ${onoff(app.auto_panel)}", row_w, .PanelAuto, 1u64)
-                        choice(app, mut v, "notify", "♧ notifications: ${onoff(app.notify)}", row_w, .Notify, 2u64)
-                        choice(app, mut v, "fetch", "◇ fast fetch: ${onoff(app.fetch)}", row_w, .Fetch, 3u64)
-                        choice(app, mut v, "smooth", "↕ smooth scroll: ${onoff(app.smooth)}", row_w, .Smooth, 4u64)
-                        choice(app, mut v, "motion", "◐ animations: ${onoff(app.motion)}", row_w, .Motion, 5u64)
+                        choice(app, mut v, "code", "> code panel: ${if app.code_open { "open" } else { "closed" }}", row_w, .CodePanel, 0u64)
+                        choice(app, mut v, "auto", "> panel opens itself: ${onoff(app.auto_panel)}", row_w, .PanelAuto, 1u64)
+                        choice(app, mut v, "notify", "> notifications: ${onoff(app.notify)}", row_w, .Notify, 2u64)
+                        choice(app, mut v, "cmdn", "> cmd-end notice: ${if app.cmd_notice_secs == 0u64 { "off" } else { "${app.cmd_notice_secs}s" }}", row_w, .CmdNoticeToggle, 3u64)
+                        choice(app, mut v, "fetch", "> fast fetch: ${onoff(app.fetch)}", row_w, .Fetch, 4u64)
+                        choice(app, mut v, "smooth", "> smooth scroll: ${onoff(app.smooth)}", row_w, .Smooth, 5u64)
+                        choice(app, mut v, "motion", "> animations: ${onoff(app.motion)}", row_w, .Motion, 6u64)
                     }
                     v.col("display_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
                         v.text("lbl", "  display", muted)
-                        choice(app, mut v, "u_lim", "◔ limits, context: ${onoff((app.ui_flags & UI_LIMIT) != 0u64)}", row_w, .UiToggle(UI_LIMIT), 0u64)
-                        choice(app, mut v, "u_use", "◉ cpu, ram usage: ${onoff((app.ui_flags & UI_USAGE) != 0u64)}", row_w, .UiToggle(UI_USAGE), 1u64)
-                        choice(app, mut v, "u_clk", "◷ time and date: ${onoff((app.ui_flags & UI_CLOCK) != 0u64)}", row_w, .UiToggle(UI_CLOCK), 2u64)
-                        choice(app, mut v, "u_fil", "▤ file name: ${onoff((app.ui_flags & UI_FILE) != 0u64)}", row_w, .UiToggle(UI_FILE), 3u64)
-                        choice(app, mut v, "u_lin", "± lines +/-: ${onoff((app.ui_flags & UI_LINES) != 0u64)}", row_w, .UiToggle(UI_LINES), 4u64)
+                        choice(app, mut v, "u_lim", "> limits, context: ${onoff((app.ui_flags & UI_LIMIT) != 0u64)}", row_w, .UiToggle(UI_LIMIT), 0u64)
+                        choice(app, mut v, "u_use", "> cpu, ram usage: ${onoff((app.ui_flags & UI_USAGE) != 0u64)}", row_w, .UiToggle(UI_USAGE), 1u64)
+                        choice(app, mut v, "u_clk", "> time and date: ${onoff((app.ui_flags & UI_CLOCK) != 0u64)}", row_w, .UiToggle(UI_CLOCK), 2u64)
+                        choice(app, mut v, "u_fil", "> file name: ${onoff((app.ui_flags & UI_FILE) != 0u64)}", row_w, .UiToggle(UI_FILE), 3u64)
+                        choice(app, mut v, "u_lin", "> lines +/-: ${onoff((app.ui_flags & UI_LINES) != 0u64)}", row_w, .UiToggle(UI_LINES), 4u64)
+                    }
+                    if !wide {
+                        v.col("fx_card_n", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+                            v.text("lbl", "  effects", muted)
+                            choice(app, mut v, "trail_n", "> cursor trail: ${onoff((app.effects & FX_TRAIL) != 0u64)}", row_w, .Effect(FX_TRAIL), 0u64)
+                            choice(app, mut v, "blink_n", "> soft blink: ${onoff((app.effects & FX_BLINK) != 0u64)}", row_w, .Effect(FX_BLINK), 1u64)
+                            choice(app, mut v, "sweep_n", "> bell and success: ${onoff((app.effects & FX_SWEEP) != 0u64)}", row_w, .Effect(FX_SWEEP), 2u64)
+                            choice(app, mut v, "dim_n", "> dim side cells: ${onoff((app.effects & FX_DIM) != 0u64)}", row_w, .Effect(FX_DIM), 3u64)
+                            choice(app, mut v, "spot_n", "> spotlight: ${onoff((app.effects & FX_SPOT) != 0u64)}", row_w, .Effect(FX_SPOT), 4u64)
+                            choice(app, mut v, "crt_n", "> old screen: ${onoff((app.effects & FX_CRT) != 0u64)}", row_w, .Effect(FX_CRT), 5u64)
+                        }
+                        v.col("font_card_n", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+                            v.text("lbl", "  font (google mono)", muted)
+                            for i in 0u64..FONT_COUNT {
+                                let mark = if i == app.font_id { ">" } else { " " }
+                                choice(app, mut v, "fpn${i}", "${mark} ${font_label(i)}", row_w, .FontPick(i), i)
+                            }
+                        }
                     }
                 }
                 if wide {
                     v.col("right_col", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, gap: 16.0 }) { mut v =>
                         v.col("fx_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
                             v.text("lbl", "  effects", muted)
-                            choice(app, mut v, "trail", "~ cursor trail: ${onoff((app.effects & FX_TRAIL) != 0u64)}", row_w, .Effect(FX_TRAIL), 0u64)
-                            choice(app, mut v, "blink", "▮ soft blink: ${onoff((app.effects & FX_BLINK) != 0u64)}", row_w, .Effect(FX_BLINK), 1u64)
-                            choice(app, mut v, "sweep", "! bell and success: ${onoff((app.effects & FX_SWEEP) != 0u64)}", row_w, .Effect(FX_SWEEP), 2u64)
-                            choice(app, mut v, "dim", "◑ dim side cells: ${onoff((app.effects & FX_DIM) != 0u64)}", row_w, .Effect(FX_DIM), 3u64)
-                            choice(app, mut v, "spot", "☼ spotlight: ${onoff((app.effects & FX_SPOT) != 0u64)}", row_w, .Effect(FX_SPOT), 4u64)
-                            choice(app, mut v, "crt", "▤ old screen: ${onoff((app.effects & FX_CRT) != 0u64)}", row_w, .Effect(FX_CRT), 5u64)
+                            choice(app, mut v, "trail", "> cursor trail: ${onoff((app.effects & FX_TRAIL) != 0u64)}", row_w, .Effect(FX_TRAIL), 0u64)
+                            choice(app, mut v, "blink", "> soft blink: ${onoff((app.effects & FX_BLINK) != 0u64)}", row_w, .Effect(FX_BLINK), 1u64)
+                            choice(app, mut v, "sweep", "> bell and success: ${onoff((app.effects & FX_SWEEP) != 0u64)}", row_w, .Effect(FX_SWEEP), 2u64)
+                            choice(app, mut v, "dim", "> dim side cells: ${onoff((app.effects & FX_DIM) != 0u64)}", row_w, .Effect(FX_DIM), 3u64)
+                            choice(app, mut v, "spot", "> spotlight: ${onoff((app.effects & FX_SPOT) != 0u64)}", row_w, .Effect(FX_SPOT), 4u64)
+                            choice(app, mut v, "crt", "> old screen: ${onoff((app.effects & FX_CRT) != 0u64)}", row_w, .Effect(FX_CRT), 5u64)
                         }
                         v.col("font_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
                             v.text("lbl", "  font (google mono)", muted)
                             for i in 0u64..FONT_COUNT {
-                                let mark = if i == app.font_id { "✓" } else { "·" }
+                                let mark = if i == app.font_id { ">" } else { " " }
                                 choice(app, mut v, "fp${i}", "${mark} ${font_label(i)}", row_w, .FontPick(i), i)
                             }
                         }
@@ -808,22 +970,48 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
 fn popup(_app: App, mut _v: ui.View<Msg>) {}
 
 /// Every theme at once, each cell in its own colors. It covers the work area while the picker is open.
+/// The slider for the background picture: press or drag on the track. Steps of 1 percent, 0 to 60.
+fn opacity_slider(app: App, mut v: ui.View<Msg>, w: f32) {
+    let p = cur_pal(app)
+    let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
+    let st = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.text)), font: mono, clip_children: true })
+    let track = v.style(ui.Style { bg: .Some(ink(mix(p.surface, p.text, 18u32))), clip_children: true })
+    let fill = v.style(ui.Style { bg: .Some(ink(p.accent)) })
+    v.row("bg_op", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: 24.0 }, style: st, align: ui.Align.Center, pad: ui.Insets.xy(10.0, 0.0), gap: 8.0 }) { mut v =>
+        labelled(mut v, "> image opacity", st)
+        v.row("track", ui.Box { w: ui.Sizing.Fixed { pt: 160.0 }, h: ui.Sizing.Fixed { pt: 24.0 }, align: ui.Align.Center }) { mut v =>
+            v.on_drag({ e =>
+                let at = (e.x - e.rect.x) / e.rect.w
+                let part = if at < 0.0 { 0.0 } else if at > 1.0 { 1.0 } else { at }
+                .Some(Msg.BgOpacity((part * 60.0 + 0.5).to_u64()))
+            })
+            v.row("bar", ui.Box { w: ui.Sizing.Fixed { pt: 160.0 }, h: ui.Sizing.Fixed { pt: 8.0 }, style: track }) { mut v =>
+                v.rect("on", ui.Box { w: ui.Sizing.Fixed { pt: 160.0 * app.bg_opacity.to_f32() / 60.0 }, h: ui.Sizing.Fixed { pt: 8.0 }, style: fill })
+            }
+        }
+        v.text("n", "${app.bg_opacity}%", st)
+    }
+}
+
 fn themes(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
-    let now = palette(app.theme)
+    let now = cur_pal(app)
     let open = entered(app.fx, 0u64)
     let page = v.style(ui.Style { scale: 0.95 + 0.05 * open, anchor_x: 0.0, anchor_y: 0.0, opacity: open, bg: .Some(ink(now.bg)), border: .Some(ink(now.accent)), border_w: 1.0, color: .Some(ink(now.muted)), font: mono, clip_children: true, fade_enter: true })
     let cols: u64 = if w >= 720.0 { 4u64 } else if w >= 540.0 { 3u64 } else { 2u64 }
     let cell_w = (w - 16.0) / cols.to_f32()
-    let rows = (THEME_COUNT + cols - 1u64) / cols
+    let total_themes = if app.extra_themes.len() > 0u64 { app.extra_themes.len() } else { THEME_COUNT }
+    let rows = (total_themes + cols - 1u64) / cols
     v.scroll("themes", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: page, pad: ui.Insets.xy(8.0, 6.0), gap: 2.0 }) { mut v =>
-        v.text("title", "◈ ${THEME_COUNT} themes. Click one. Esc closes.", page)
+        v.text("title", "◈ ${total_themes} themes. Click one. Esc closes.", page)
+        choice(app, mut v, "posh_themes", "◆ oh my posh prompt themes  >", w - 16.0, .PromptTheme, 0u64)
+        choice(app, mut v, "theme_dir", "◈ open theme folder  >", w - 16.0, .OpenThemesDir, 1u64)
         for r in 0u64..rows {
             v.row("r${r}", ui.Box { h: ui.Sizing.Fixed { pt: 26.0 } }) { mut v =>
                 for c in 0u64..cols {
                     let i = r * cols + c
-                    if i < THEME_COUNT {
-                        let p = palette(i)
+                    if i < total_themes {
+                        let p = resolve_palette(i, app.extra_themes, app.custom_colors)
                         let st = v.style(ui.Style { bg: .Some(ink(p.bg)), hover_bg: .Some(ink(p.surface)), border: .Some(ink(if i == app.theme { p.accent } else { p.bg })), border_w: 1.0, color: .Some(ink(p.accent)), font: mono, clip_children: true, animate: true })
                         let second = v.style(ui.Style { color: .Some(ink(p.second)), font: mono })
                         v.row("t${i}", ui.Box { w: ui.Sizing.Fixed { pt: cell_w }, h: ui.Sizing.Fixed { pt: 26.0 }, style: st, gap: 6.0, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
@@ -918,7 +1106,7 @@ fn roll_tick(mut app: App, now: u64, mut actions: Vec<ui.terminal.PaneAction>) {
 }
 
 fn tile(app: App, mut v: ui.View<Msg>, k: u64, r: Rect, main: bool, many: bool) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let glide: ui.Transition = if app.drag > 0u64 { ui.Transition.Snap } else { ui.Transition.Curve(motion.SETTLE.enter) }
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let id = app.panes[k].id
@@ -1005,8 +1193,8 @@ fn cursor_cell(app: App, w: f32, h: f32) -> ui.Rect {
 fn work(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let shown = app.layout.shown()
     let n = shown.len()
-    let ground = v.style(ui.Style { bg: .Some(ink(palette(app.theme).bg)) })
-    let rule = v.style(ui.Style { bg: .Some(ink(line_color(palette(app.theme)))) })
+    let ground = v.style(ui.Style { bg: .Some(ink(cur_pal(app).bg)) })
+    let rule = v.style(ui.Style { bg: .Some(ink(line_color(cur_pal(app)))) })
     v.col("work", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: h }, style: ground }) { mut v =>
         v.stack("cells", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, pad: ui.Insets { left: if (app.effects & FX_SWEEP) != 0u64 { shake(app.fx) } else { 0.0 }, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
             for k in 0u64..app.panes.len() {
@@ -1018,12 +1206,12 @@ fn work(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                     }
                     if i > 0u64 && (app.effects & FX_DIM) != 0u64 {
                         v.col("dim${app.panes[k].id}", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
-                            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.x, r.y, r.w, r.h), fill: ui.Color.from_rgb(palette(app.theme).bg, 0.4) })
+                            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.x, r.y, r.w, r.h), fill: ui.Color.from_rgb(cur_pal(app).bg, 0.4) })
                         }
                     }
                 }
             }
-            let p = palette(app.theme)
+            let p = cur_pal(app)
             let failed = match find(app, app.layout.focused()) { .Some(k) => app.panes[k].failed, .None => false }
             fx_layer(app.fx, app.effects, mut v, w, h - FOOT_H, cursor_cell(app, w, h - FOOT_H), app.cursor, app.focused, p.accent, if failed { LIGHT_RED } else { LIGHT_ORANGE })
         }
@@ -1039,7 +1227,7 @@ fn picture(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let iw = app.bg_w.to_f32()
     let ih = app.bg_h.to_f32()
     let scale = if w / iw > h / ih { w / iw } else { h / ih }
-    let clip = v.style(ui.Style { clip_children: true })
+    let clip = v.style(ui.Style { clip_children: true, opacity: app.bg_opacity.to_f32() / 100.0 })
     v.col("picture", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: clip, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
         v.image("img:${scale}", ui.Size { w: iw * scale, h: ih * scale }, app.bg_id)
     }
@@ -1077,7 +1265,7 @@ fn load_background(mut app: App, now: u64, mut sh: ui.Window) needs { Native, ui
 
 /// A header line and the diff below it. `side` is the word on the right of the header.
 fn panel(app: App, mut v: ui.View<Msg>, key: str, title: str, title_tone: u32, side: str, tone: u32, state: ui.terminal.PaneState, w: f32, h: f32) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let edge = v.style(ui.Style { bg: .Some(ink(p.bg)), border: .Some(ink(line_color(p))), border_w: 1.0, clip_children: true })
     let head = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(title_tone)), font: mono, clip_children: true })
@@ -1104,7 +1292,7 @@ fn draw(app: App, mut v: ui.View<Msg>) {
         splash_view(app, mut v)
         return
     }
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let glide: ui.Transition = if app.drag > 0u64 { ui.Transition.Snap } else { ui.Transition.Curve(motion.SETTLE.enter) }
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let page = v.style(ui.Style { bg: .Some(ink(p.bg)) })
@@ -1149,9 +1337,8 @@ fn draw(app: App, mut v: ui.View<Msg>) {
                 if app.shell_list {
                     for i in 0u64..PROFILE_COUNT { shell_pick(app, mut v, i, PICK_W, NAV_H - GAP) }
                 } else {
-                    let tw = top_tab_w(app, cw)
-                    for i in 0u64..app.layout.count() { top_tab(app, mut v, i, tw, cw) }
-                    settings_entry(app, mut v, tw, NAV_H - GAP, true)
+                    for i in 0u64..app.layout.count() { top_tab(app, mut v, i, tab_w_at(app, i, cw), cw) }
+                    settings_entry(app, mut v, tab_w_at(app, app.layout.count(), cw), NAV_H - GAP, true)
                     v.row("plus", ui.Box { w: ui.Sizing.Fixed { pt: PLUS_W }, h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: button, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
                         v.on_click(.NewPane)
                         v.on_right_click(.ShellList)
@@ -1246,7 +1433,7 @@ fn draw(app: App, mut v: ui.View<Msg>) {
 
 /// The close question. It takes the place of the terminal, so that no click or key reaches a shell.
 fn ask(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let open = entered(app.fx, 0u64)
     let page = v.style(ui.Style { scale: 0.95 + 0.05 * open, opacity: open, bg: .Some(ink(p.bg)), border: .Some(ink(p.warning)), border_w: 1.0, color: .Some(ink(p.text)), font: mono, clip_children: true, fade_enter: true })
@@ -1346,19 +1533,25 @@ pub const PROMPT: str = "function global:prompt { $$ok = $$?; $$c = $$global:LAS
 fn start_pane(app: App, id: u64, profile: u64, dir: str, mut shells: Vec<ui.terminal.LocalSession>) -> Option<Pane> needs { pty.PtySys, std.os.Libc } {
     let r = pane_rect(work_rect(app.win_w, app.win_h, list_px(app), app.code_open, app.code_w))
     let size = app.metrics.grid_for(r.w, r.h)
-    match move spawn_profile(profile, if app.pick_prompt { 3u64 } else if !app.fetch { 0u64 } else if app.motion { 1u64 } else { 2u64 }, dir, size) {
+    let fetch_mode = if app.pick_prompt { 3u64 } else if !app.fetch || app.panes.len() > 0u64 { 0u64 } else if app.motion { 1u64 } else { 2u64 }
+    let spawned = if profile >= PROFILE_COUNT && (profile - PROFILE_COUNT) < app.profiles.len() {
+        move spawn_custom_profile(app.profiles[profile - PROFILE_COUNT].clone(), dir, size)
+    } else {
+        move spawn_profile(profile, fetch_mode, dir, size)
+    }
+    match move spawned {
         .Some(session) => {
             let state = ui.terminal.PaneState.new(size.rows, size.cols, ui.terminal.ThemeKind.Dark)
             state.set_metrics(app.metrics, app.font_pt)
             state.mono_face = app.face
             state.copy_on_select = true
-            apply_theme(mut state, app.theme)
+            apply_theme_ex(mut state, app.theme, app.extra_themes, app.custom_colors)
             shells.push(move session)
             .Some(Pane {
                 id,
                 state: move state,
-                context: profile_name(profile),
-                icon: profile_icon(profile),
+                context: any_profile_name(profile, app.profiles),
+                icon: any_profile_icon(profile, app.profiles),
                 cwd: dir.clone(),
                 status: "idle",
                 waits: false,
@@ -1371,6 +1564,9 @@ fn start_pane(app: App, id: u64, profile: u64, dir: str, mut shells: Vec<ui.term
                 failed: false,
                 undo_len: Vec.new<u64>(),
                 undo_at: 0u64,
+                cmd_start_ns: 0u64,
+                was_busy: false,
+                progress: 0i32,
                 profile,
             })
         }
@@ -1560,7 +1756,7 @@ fn run_command(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, cmd: Cmd
         }
         .NewTab => {
             let id = app.layout.add()
-            add_pane(mut app, mut shells, id, app.profile, ".", mut sh)
+            add_pane(mut app, mut shells, id, app.profile, app.user_home.clone(), mut sh)
         }
         .Split => if can_split(app.layout.shown().len(), split_area(app)) {
             let dir = match find(app, app.layout.focused()) { .Some(k) => app.panes[k].cwd.clone(), .None => "." }
@@ -1579,14 +1775,25 @@ fn run_command(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, cmd: Cmd
         .FocusLeft => app.layout.step(false),
         .FocusRight => app.layout.step(true),
         .NextTheme => {
-            app.theme = (app.theme + 1u64) % THEME_COUNT
-            for k in 0u64..app.panes.len() { apply_theme(mut app.panes[k].state, app.theme) }
-            apply_theme(mut app.code, app.theme)
+            let total = if app.extra_themes.len() > 0u64 { app.extra_themes.len() } else { THEME_COUNT }
+            app.theme = (app.theme + 1u64) % total
+            for k in 0u64..app.panes.len() { apply_theme_ex(mut app.panes[k].state, app.theme, app.extra_themes, app.custom_colors) }
+            apply_theme_ex(mut app.code, app.theme, app.extra_themes, app.custom_colors)
         }
         .NextShell => {
-            app.profile = (app.profile + 1u64) % PROFILE_COUNT
+            let total = PROFILE_COUNT + app.profiles.len()
+            app.profile = (app.profile + 1u64) % total
             app.shell_ns = now
-            app.notice = "new panes use ${profile_name(app.profile)}"
+            app.notice = "new panes use ${any_profile_name(app.profile, app.profiles)}"
+        }
+        .DropDown => { let _ = Native.yk_dropdown(sh.host_handle(), app.dropdown_height.to_u32()) }
+        .Detach => {
+            for i in 0u64..app.layout.count() {
+                if app.layout.id_at(i) == app.layout.focused() {
+                    if !tear_off(mut app, mut shells, i, mut sh) { return false }
+                    break
+                }
+            }
         }
         .ZoomIn => set_font(mut app, app.font_pt + 1.0, sh),
         .ZoomOut => set_font(mut app, app.font_pt - 1.0, sh),
@@ -1682,17 +1889,77 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
         }
         .Notify => app.notify = !app.notify,
         .OpenSettings => open_settings(mut app),
+        .OpenProfiles => open_profiles_file(mut app),
+        .OpenThemesDir => open_themes_dir(mut app),
+        .Ligatures => {
+            app.ligatures = !app.ligatures
+            app.notice = if app.ligatures { "ligatures preference on (host renderer dependent)" } else { "ligatures preference off" }
+        }
+        .CmdNoticeToggle => {
+            app.cmd_notice_secs = if app.cmd_notice_secs == 0u64 { 5u64 } else if app.cmd_notice_secs == 5u64 { 15u64 } else { 0u64 }
+            app.notice = if app.cmd_notice_secs == 0u64 { "command-end notice off" } else { "command-end notice: ${app.cmd_notice_secs}s" }
+        }
+        .DropDown => { let _ = Native.yk_dropdown(sh.host_handle(), app.dropdown_height.to_u32()) }
+        .FindClose => {
+            app.find_on = false
+            if find(app, app.find_pane) is .Some(k) { app.panes[k].state.cancel_overlay() }
+        }
+        .FindCase => if app.find_on {
+            if find(app, app.find_pane) is .Some(k) {
+                app.panes[k].state.overlay = .Find(ui.terminal.FindBar { query: app.find_query.clone(), matches: Vec.new<vt.SearchMatch>(), active: app.find_active, case_sensitive: app.find_case })
+                app.panes[k].state.toggle_find_case()
+                app.panes[k].state.set_find_query(app.find_query.clone())
+                if app.panes[k].state.overlay is .Find(fb) {
+                    app.find_case = fb.case_sensitive
+                    app.find_count = fb.matches.len()
+                    app.find_active = fb.active
+                }
+                app.panes[k].state.overlay = .None
+            }
+        }
+        .FindPrev => if app.find_on {
+            if find(app, app.find_pane) is .Some(k) {
+                app.panes[k].state.overlay = .Find(ui.terminal.FindBar { query: app.find_query.clone(), matches: Vec.new<vt.SearchMatch>(), active: app.find_active, case_sensitive: app.find_case })
+                app.panes[k].state.set_find_query(app.find_query.clone())
+                app.panes[k].state.find_next(-1)
+                if app.panes[k].state.overlay is .Find(fb) {
+                    app.find_count = fb.matches.len()
+                    app.find_active = fb.active
+                }
+                app.panes[k].state.overlay = .None
+            }
+        }
+        .FindNext => if app.find_on {
+            if find(app, app.find_pane) is .Some(k) {
+                app.panes[k].state.overlay = .Find(ui.terminal.FindBar { query: app.find_query.clone(), matches: Vec.new<vt.SearchMatch>(), active: app.find_active, case_sensitive: app.find_case })
+                app.panes[k].state.set_find_query(app.find_query.clone())
+                app.panes[k].state.find_next(1)
+                if app.panes[k].state.overlay is .Find(fb) {
+                    app.find_count = fb.matches.len()
+                    app.find_active = fb.active
+                }
+                app.panes[k].state.overlay = .None
+            }
+        }
+        .Detach => {
+            for i in 0u64..app.layout.count() {
+                if app.layout.id_at(i) == app.layout.focused() {
+                    if !tear_off(mut app, mut shells, i, mut sh) { return false }
+                    break
+                }
+            }
+        }
         .ShellList => app.shell_list = !app.shell_list,
         .NewShell(i) => {
             app.menu = 0u64
             let id = app.layout.add()
-            add_pane(mut app, mut shells, id, i, ".", mut sh)
+            add_pane(mut app, mut shells, id, i, app.user_home.clone(), mut sh)
         }
         .PromptTheme => {
             app.menu = 0u64
             app.pick_prompt = true
             let id = app.layout.add()
-            add_pane(mut app, mut shells, id, 0u64, ".", mut sh)
+            add_pane(mut app, mut shells, id, 0u64, app.user_home.clone(), mut sh)
             app.pick_prompt = false
         }
         .Win(n) => { let _ = Native.yk_window(sh.host_handle(), n.to_u32()) }
@@ -1709,6 +1976,7 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
             app.code_pin = if app.auto_panel { 0u64 } else if app.code_open { 1u64 } else { 2u64 }
         }
         .Fetch => app.fetch = !app.fetch,
+        .BgOpacity(percent) => app.bg_opacity = opacity(percent),
         .BgClear => {
             app.bg_path = ""
             app.bg_load = true
@@ -1773,8 +2041,8 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
         .Themes => app.menu = if app.menu == 5u64 { 7u64 } else { 5u64 },
         .Theme(i) => {
             app.theme = i
-            for k in 0u64..app.panes.len() { apply_theme(mut app.panes[k].state, app.theme) }
-            apply_theme(mut app.code, app.theme)
+            for k in 0u64..app.panes.len() { apply_theme_ex(mut app.panes[k].state, app.theme, app.extra_themes, app.custom_colors) }
+            apply_theme_ex(mut app.code, app.theme, app.extra_themes, app.custom_colors)
         }
     }
     relayout(mut app, mut shells, now, mut actions, mut sh)
@@ -2000,7 +2268,7 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                     app.dirty = true
                     continue
                 }
-                if command_for(ev.a, ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.current())) is .Some(cmd) {
+                if command_for_binds(ev.a, ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.current()), app.binds) is .Some(cmd) {
                     // A held key must not open or close many panes.
                     let repeat = (ev.mods & ui.engine.MOD_REPEAT) != 0u32
                     if repeat && (cmd == Cmd.NewTab || cmd == Cmd.Split || cmd == Cmd.Close) { continue }
@@ -2028,13 +2296,45 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                     continue
                 }
             }
-            // A tab that is held and let go outside of the window moves to a new window.
+            // A tab that is held and dragged out of the top bar (or sidebar) detaches or docks into another window.
             if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Left {
                 app.pull = match tab_at(app, ptr_x, ptr_y) { .Some(n) => n + 1u64, .None => 0u64 }
+            } else if ev.kind == ui.engine.EV_MOVE && app.pull > 0u64 && app.asking == 0u64 {
+                let outside = if app.tabs_top {
+                    ptr_y < 0.0 || ptr_y >= NAV_H + 6.0 || ptr_x < 0.0 || ptr_x >= app.win_w
+                } else {
+                    ptr_x < 0.0 || ptr_x >= list_px(app) + 6.0 || ptr_y < 0.0 || ptr_y >= app.win_h
+                }
+                if outside {
+                    let n = app.pull - 1u64
+                    let lbl = if n >= app.layout.count() {
+                        "settings"
+                    } else {
+                        match find(app, app.layout.id_at(n)) {
+                            .Some(idx) => app.panes[idx].context.clone(),
+                            .None => "shell",
+                        }
+                    }
+                    let mode = Native.yk_drag_preview(1u32, std.bytes.of_str(lbl).view_of())
+                    let hint = if mode == 2u32 { "release to dock tab into other window" } else { "release to open in new window" }
+                    if app.notice != hint {
+                        app.notice = hint
+                        app.notice_ns = t
+                        app.dirty = true
+                    }
+                } else {
+                    let _ = Native.yk_drag_preview(0u32, std.bytes.of_str("").view_of())
+                }
             } else if ev.kind == ui.engine.EV_UP && app.pull > 0u64 {
+                let _ = Native.yk_drag_preview(0u32, std.bytes.of_str("").view_of())
                 let n = app.pull - 1u64
                 app.pull = 0u64
-                if app.asking == 0u64 && (ptr_x < 0.0 || ptr_y < 0.0 || ptr_x >= app.win_w || ptr_y >= app.win_h) {
+                let outside = if app.tabs_top {
+                    ptr_y < 0.0 || ptr_y >= NAV_H + 6.0 || ptr_x < 0.0 || ptr_x >= app.win_w
+                } else {
+                    ptr_x < 0.0 || ptr_x >= list_px(app) + 6.0 || ptr_y < 0.0 || ptr_y >= app.win_h
+                }
+                if app.asking == 0u64 && outside {
                     if !tear_off(mut app, mut shells, n, mut sh) {
                         open = false
                         break
@@ -2132,8 +2432,88 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                 if ui.terminal.translate_host_event(local, app.panes[k].state.metrics, app.panes[k].state.term.size(), ptr_x - r.x, ptr_y - r.y, ctx, "", mut tracker) is .Some(input) {
                     let at_id = app.panes[k].id
                     if ev.kind == ui.engine.EV_SCROLL && roll_start(mut app, at_id, app.panes[k].state, input) { continue }
+                    // Inline Find bar in `foot`: intercept keys when Find is open so `ui.terminal`'s floating pill never draws.
+                    if app.find_on && app.find_pane == app.panes[k].id && (ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT) {
+                        let km = ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.current())
+                        if ev.kind == ui.engine.EV_KEY && ev.a == ui.engine.HOST_KEY_ESCAPE {
+                            app.find_on = false
+                            app.panes[k].state.cancel_overlay()
+                            app.dirty = true
+                            continue
+                        }
+                        if ev.kind == ui.engine.EV_KEY && (ev.a == ui.engine.HOST_KEY_ENTER || ev.a == ui.engine.HOST_KEY_DOWN || ev.a == ui.engine.HOST_KEY_UP) {
+                            let step: i64 = if ev.a == ui.engine.HOST_KEY_UP || (ev.a == ui.engine.HOST_KEY_ENTER && km.shift) { -1i64 } else { 1i64 }
+                            app.panes[k].state.overlay = .Find(ui.terminal.FindBar { query: app.find_query.clone(), matches: Vec.new<vt.SearchMatch>(), active: app.find_active, case_sensitive: app.find_case })
+                            app.panes[k].state.set_find_query(app.find_query.clone())
+                            app.panes[k].state.find_next(step)
+                            if app.panes[k].state.overlay is .Find(fb) {
+                                app.find_count = fb.matches.len()
+                                app.find_active = fb.active
+                            }
+                            app.panes[k].state.overlay = .None
+                            app.dirty = true
+                            continue
+                        }
+                        if ev.kind == ui.engine.EV_KEY && (ev.a == ui.engine.HOST_KEY_BACKSPACE || ev.a == 8i32) {
+                            app.find_query = rubbed(app.find_query)
+                            app.panes[k].state.overlay = .Find(ui.terminal.FindBar { query: app.find_query.clone(), matches: Vec.new<vt.SearchMatch>(), active: 0u64, case_sensitive: app.find_case })
+                            app.panes[k].state.set_find_query(app.find_query.clone())
+                            if app.panes[k].state.overlay is .Find(fb) {
+                                app.find_count = fb.matches.len()
+                                app.find_active = fb.active
+                            }
+                            app.panes[k].state.overlay = .None
+                            app.dirty = true
+                            continue
+                        }
+                        if ev.kind == ui.engine.EV_TEXT && ev.a >= 32i32 && ev.a != 127i32 && !km.ctrl && !km.alt {
+                            std.text.push_char(mut app.find_query, std.text.Char(ev.a.to_u32()))
+                            app.panes[k].state.overlay = .Find(ui.terminal.FindBar { query: app.find_query.clone(), matches: Vec.new<vt.SearchMatch>(), active: 0u64, case_sensitive: app.find_case })
+                            app.panes[k].state.set_find_query(app.find_query.clone())
+                            if app.panes[k].state.overlay is .Find(fb) {
+                                app.find_count = fb.matches.len()
+                                app.find_active = fb.active
+                            }
+                            app.panes[k].state.overlay = .None
+                            app.dirty = true
+                            continue
+                        }
+                    }
                     app.panes[k].state.handle_input(input, t, mut actions)
                     flush(mut app, mut shells, k, t, mut actions, mut sh)
+                    // Capture `ui.terminal`'s Find trigger (`Ctrl+Shift+F`) and move it into the bottom `foot` panel.
+                    if app.panes[k].state.overlay is .Find(fb) {
+                        app.find_on = true
+                        app.find_pane = app.panes[k].id
+                        app.find_query = fb.query.clone()
+                        app.find_count = fb.matches.len()
+                        app.find_active = fb.active
+                        app.find_case = fb.case_sensitive
+                        app.panes[k].state.overlay = .None
+                        app.dirty = true
+                    }
+                    // Replace ui.terminal's rounded translucent link pill with Yuukii's flat themed bar.
+                    if app.panes[k].state.hover is .Some(hl) {
+                        let (raw_text, is_url) = match hl.target {
+                            .Url(url) => (url.clone(), true),
+                            .File { path, .. } => (path.clone(), false),
+                        }
+                        let shown = if std.text.starts_with(raw_text, "file:///") { raw_text[8u64..raw_text.len()].clone() } else { raw_text }
+                        let rows = app.panes[k].state.term.size().rows
+                        let near_bottom = rows > 0u64 && hl.row + 2u64 >= rows
+                        if app.hover_text != shown || app.hover_pane != at_id || app.hover_top != near_bottom {
+                            app.hover_text = shown
+                            app.hover_pane = at_id
+                            app.hover_top = near_bottom
+                            app.hover_is_url = is_url
+                            app.dirty = true
+                        }
+                        app.panes[k].state.hover = .None
+                    } else if app.hover_pane == at_id && app.hover_text.len() > 0u64 && ev.kind == ui.engine.EV_MOVE {
+                        app.hover_text = ""
+                        app.hover_is_url = false
+                        app.dirty = true
+                    }
                     // Track typed chunks so Ctrl+Z undoes the last typing or paste.
                     if ev.kind == ui.engine.EV_TEXT && ev.a >= 32i32 {
                         undo_push(mut app.panes[k], 1u64, t, ev.a == 32i32)
@@ -2183,6 +2563,13 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                             if tag_at(row_text, col) is .Some(tag) {
                                 let full = resolve_file(tag, app.panes[k].cwd)
                                 if full.len() > 0u64 && there(full) { app.open_file = full }
+                            } else if app.hover_pane == app.panes[k].id && app.hover_text.len() > 0u64 {
+                                if app.hover_is_url {
+                                    if safe_url(app.hover_text) { app.open_url = app.hover_text.clone() }
+                                } else {
+                                    let full = resolve_file(app.hover_text, app.panes[k].cwd)
+                                    if full.len() > 0u64 && there(full) { app.open_file = full }
+                                }
                             }
                         }
                     }
@@ -2442,6 +2829,54 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                 if after / 33_000_000u64 != drawn_at / 33_000_000u64 { app.dirty = true }
             }
         }
+        // Global drop-down hotkey check.
+        if Native.yk_hotkey_hit() != 0u32 {
+            let _ = Native.yk_dropdown(sh.host_handle(), app.dropdown_height.to_u32())
+            app.dirty = true
+        }
+        // Tab re-docking: accept a tab dragged in from another Yuukii window.
+        let docked_in = take_docked_tab()
+        if docked_in.len() > 0u64 {
+            let pair = split(docked_in, '|')
+            if pair.len() >= 2u64 {
+                let sh_id = match percent_of(pair[0u64]) { .Some(n) => n, .None => app.profile }
+                let dir = pair[1u64].clone()
+                if sh_id == SETTINGS_SHELL.to_u64() {
+                    app.set_open = true
+                    app.menu = 3u64
+                } else {
+                    let id = app.layout.add()
+                    let target_dir = if dir.len() > 0u64 && there(dir) { dir } else { "." }
+                    add_pane(mut app, mut shells, id, sh_id, target_dir, mut sh)
+                    relayout(mut app, mut shells, after, mut actions, mut sh)
+                }
+                app.notice = "tab docked"
+                app.notice_ns = after
+                app.dirty = true
+            }
+        }
+        // Command-end notice: fires when a running command returns to idle after `cmd_notice_secs`.
+        for k in 0u64..app.panes.len() {
+            let is_busy = bit(app.kids, k)
+            if is_busy && !app.panes[k].was_busy {
+                app.panes[k].cmd_start_ns = after
+            } else if !is_busy && app.panes[k].was_busy && app.cmd_notice_secs > 0u64 && app.panes[k].cmd_start_ns > 0u64 {
+                let elapsed = (after - app.panes[k].cmd_start_ns) / 1_000_000_000u64
+                if elapsed >= app.cmd_notice_secs {
+                    let word = if app.panes[k].failed { "failed" } else { "done" }
+                    let msg = "shell ${k + 1u64} ${word} in ${elapsed}s"
+                    app.notice = msg.clone()
+                    app.notice_ns = after
+                    if !app.focused && app.notify {
+                        app.alert = msg
+                        app.jump = app.panes[k].id + 1u64
+                    }
+                    app.dirty = true
+                }
+                app.panes[k].cmd_start_ns = 0u64
+            }
+            app.panes[k].was_busy = is_busy
+        }
         // The loader and the graph move only while a shell prints.
         let busy = after - last_data < 400_000_000u64
         if busy != app.busy {
@@ -2474,6 +2909,10 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             app.dirty = false
             let kind = scene.step_host_with(app, mut sh, draw)
             let _ = sh.present(mut scene, kind, scene.wants_frame())
+            if app.pending_pos {
+                app.pending_pos = false
+                let _ = Native.yk_move_win(sh.host_handle(), app.pending_x, app.pending_y)
+            }
         }
         if shot is .Some(path) && after - start > 6_000_000_000u64 {
             let _ = sh.screenshot(path)
@@ -2490,7 +2929,18 @@ fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
     try { std.os.env(name)? } catch { std.NotFound => fallback }
 }
 
-fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Option<str>, torn_shell: u64) -> u8 needs { Native, ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+fn parse_i32(raw: str) -> Option<i32> {
+    let s = std.text.trim(raw)
+    if s.len() == 0u64 { return .None }
+    let neg = std.text.starts_with(s, "-")
+    let body = if neg { s[1u64..s.len()].clone() } else { s.clone() }
+    match percent_of(body) {
+        .Some(n) => .Some(if neg { -(n.to_i32()) } else { n.to_i32() }),
+        .None => .None,
+    }
+}
+
+fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Option<str>, torn_shell: u64, has_pos: bool, win_x: i32, win_y: i32) -> u8 needs { Native, ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let headless = shot is .Some(_)
     let mode = if headless {
         ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x }
@@ -2505,8 +2955,8 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
     let code = ui.terminal.PaneState.new(24u64, 40u64, ui.terminal.ThemeKind.Dark)
     let changed: Vec<str> = Vec.new<str>()
     let asked: Vec<u64> = Vec.new<u64>()
-    // A test picture has no start screen unless it asks for one.
-    let splash = show_splash || !headless
+    // A test picture or a torn-off window has no start screen unless it asks for one.
+    let splash = show_splash || (!headless && !(torn is .Some(_)))
     let app = App {
         panes: move panes,
         layout: Layout.new(),
@@ -2604,6 +3054,7 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         bg_w: 0u64,
         bg_h: 0u64,
         bg_load: false,
+        bg_opacity: 8u64,
         bg_frames: 0u64,
         bg_frame: 0u64,
         bg_ns: 0u64,
@@ -2615,16 +3066,44 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         shell_ns: 0u64,
         bar_ns: 0u64,
         ui_flags: UI_DEFAULT,
+        extra_themes: Vec.new<Palette>(),
+        custom_colors: empty_colors(),
+        profiles: Vec.new<CustomProfile>(),
+        raw_shortcuts: Vec.new<str>(),
+        binds: Vec.new<KeyBind>(),
+        ligatures: true,
+        cmd_notice_secs: 5u64,
+        dropdown_hotkey: "",
+        dropdown_height: 50u64,
+        hotkey_applied: "",
+        hover_text: "",
+        hover_pane: 0u64,
+        hover_top: false,
+        hover_is_url: false,
+        find_on: false,
+        find_pane: 0u64,
+        find_query: "",
+        find_count: 0u64,
+        find_active: 0u64,
+        find_case: false,
+        pending_pos: has_pos,
+        pending_x: win_x,
+        pending_y: win_y,
+        user_home: env_or("USERPROFILE", "."),
     }
     app.code = code_view(app, 24u64, 40u64)
     let shells: Vec<ui.terminal.LocalSession> = Vec.new<ui.terminal.LocalSession>()
     // A start theme on the command line wins over the saved one.
     load(mut app, theme != OPTION_B, sh)
+    if has_pos { let _ = Native.yk_move_win(sh.host_handle(), win_x, win_y) }
     if torn is .Some(dir) {
         app.own_tabs = false
-        let settings = torn_shell >= PROFILE_COUNT
-        add_pane(mut app, mut shells, 0u64, if settings { app.profile } else { torn_shell }, if there(dir) { dir.clone() } else { "." }, mut sh)
-        if settings { app.menu = 3u64 }
+        let settings = torn_shell == SETTINGS_SHELL.to_u64()
+        add_pane(mut app, mut shells, 0u64, if settings { app.profile } else { torn_shell }, if dir != "." && there(dir) { dir.clone() } else { app.user_home.clone() }, mut sh)
+        if settings {
+            app.set_open = true
+            app.menu = 3u64
+        }
     } else {
         restore(mut app, mut shells, mut sh)
     }
@@ -2649,12 +3128,20 @@ pub fn main() -> u8 {
         let theme: u64 = OPTION_B
         let torn: Option<str> = .None
         let torn_shell: u64 = 0u64
+        let has_x = false
+        let has_y = false
+        let win_x: i32 = 0i32
+        let win_y: i32 = 0i32
         for i in 0u64..args.len() {
             if i + 1u64 < args.len() && args[i] == "--dir" { torn = .Some(args[i + 1u64].clone()) }
             if i + 1u64 < args.len() && args[i] == "--shell" {
-                for n in 0u64..PROFILE_COUNT + 1u64 {
-                    if args[i + 1u64] == "${n}" { torn_shell = n }
-                }
+                match percent_of(args[i + 1u64]) { .Some(n) => torn_shell = n, .None => {} }
+            }
+            if i + 1u64 < args.len() && args[i] == "--x" {
+                if parse_i32(args[i + 1u64]) is .Some(v) { win_x = v; has_x = true }
+            }
+            if i + 1u64 < args.len() && args[i] == "--y" {
+                if parse_i32(args[i + 1u64]) is .Some(v) { win_y = v; has_y = true }
             }
             if args[i] == "--demo" { demo = true }
             if args[i] == "--splash" { show_splash = true }
@@ -2665,6 +3152,6 @@ pub fn main() -> u8 {
                 }
             }
         }
-        run(shot, demo, theme, show_splash, torn, torn_shell)
+        run(shot, demo, theme, show_splash, torn, torn_shell, has_x && has_y, win_x, win_y)
     }
 }

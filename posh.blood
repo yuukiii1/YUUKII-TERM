@@ -26,6 +26,7 @@ function global:yuukii-theme {
     'Oh My Posh is not installed: winget install JanDeDobbeleer.OhMyPosh'
     return
   }
+  Write-Host 'Reading the Oh My Posh themes...'
   $dir = $env:POSH_THEMES_PATH
   if (-not $dir -or -not (Test-Path $dir)) { $dir = Join-Path (Get-AppxPackage *ohmyposh* 3>$null).InstallLocation 'themes' }
   $themes = @(Get-ChildItem $dir -Filter '*.omp.*' | Sort-Object Name)

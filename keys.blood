@@ -1,7 +1,202 @@
 namespace yuukii
 
 @derive(Copy, Eq, Show)
-enum Cmd { NewTab, Split, Close, NextTab, FocusLeft, FocusRight, NextTheme, ToggleMotion, NextShell, ZoomIn, ZoomOut, ZoomReset, GoTab(u64), Menu, CodePanel, Sidebar, Worktree, Edge(u64), Limits, Paste, Undo, Palette }
+enum Cmd { NewTab, Split, Close, NextTab, FocusLeft, FocusRight, NextTheme, ToggleMotion, NextShell, ZoomIn, ZoomOut, ZoomReset, GoTab(u64), Menu, CodePanel, Sidebar, Worktree, Edge(u64), Limits, Paste, Undo, Palette, DropDown, Detach }
+
+/// A custom shortcut binding loaded from `settings.json`.
+@derive(Copy, Eq)
+pub struct KeyBind { cmd: Cmd, ctrl: bool, shift: bool, alt: bool, code: i32 }
+
+fn cmd_name(cmd: Cmd) -> str {
+    match cmd {
+        .NewTab => "new_tab",
+        .Split => "split",
+        .Close => "close",
+        .NextTab => "next_tab",
+        .FocusLeft => "focus_left",
+        .FocusRight => "focus_right",
+        .NextTheme => "next_theme",
+        .ToggleMotion => "toggle_motion",
+        .NextShell => "next_shell",
+        .ZoomIn => "zoom_in",
+        .ZoomOut => "zoom_out",
+        .ZoomReset => "zoom_reset",
+        .Menu => "menu",
+        .CodePanel => "code_panel",
+        .Sidebar => "sidebar",
+        .Worktree => "worktree",
+        .Limits => "limits",
+        .Paste => "paste",
+        .Undo => "undo",
+        .Palette => "palette",
+        .DropDown => "drop_down",
+        .Detach => "detach",
+        _ => "",
+    }
+}
+
+fn cmd_from_name(name: str) -> Option<Cmd> {
+    let n = std.text.lower(std.text.trim(name))
+    match n {
+        "new_tab" => .Some(Cmd.NewTab),
+        "split" => .Some(Cmd.Split),
+        "close" => .Some(Cmd.Close),
+        "next_tab" => .Some(Cmd.NextTab),
+        "focus_left" => .Some(Cmd.FocusLeft),
+        "focus_right" => .Some(Cmd.FocusRight),
+        "next_theme" => .Some(Cmd.NextTheme),
+        "toggle_motion" => .Some(Cmd.ToggleMotion),
+        "next_shell" => .Some(Cmd.NextShell),
+        "zoom_in" => .Some(Cmd.ZoomIn),
+        "zoom_out" => .Some(Cmd.ZoomOut),
+        "zoom_reset" => .Some(Cmd.ZoomReset),
+        "menu" => .Some(Cmd.Menu),
+        "code_panel" => .Some(Cmd.CodePanel),
+        "sidebar" => .Some(Cmd.Sidebar),
+        "worktree" => .Some(Cmd.Worktree),
+        "limits" => .Some(Cmd.Limits),
+        "paste" => .Some(Cmd.Paste),
+        "undo" => .Some(Cmd.Undo),
+        "palette" => .Some(Cmd.Palette),
+        "drop_down" => .Some(Cmd.DropDown),
+        "detach" => .Some(Cmd.Detach),
+        _ => .None,
+    }
+}
+
+fn key_code_from_name(raw: str) -> Option<i32> {
+    let k = std.text.lower(std.text.trim(raw))
+    if k.len() == 0u64 { return .None }
+    if k == "tab" { return .Some(ui.engine.HOST_KEY_TAB) }
+    if k == "left" { return .Some(ui.engine.HOST_KEY_LEFT) }
+    if k == "right" { return .Some(ui.engine.HOST_KEY_RIGHT) }
+    if k == "up" { return .Some(ui.engine.HOST_KEY_UP) }
+    if k == "down" { return .Some(ui.engine.HOST_KEY_DOWN) }
+    if k == "space" { return .Some(32i32) }
+    if k == "backtick" || k == "grave" || k == "`" { return .Some(96i32) }
+    if k == "=" || k == "plus" || k == "+" { return .Some(61i32) }
+    if k == "-" || k == "minus" { return .Some(45i32) }
+    if k.len() == 1u64 {
+        for ch in k.chars() {
+            return match ch {
+                'a' => .Some(97i32), 'b' => .Some(98i32), 'c' => .Some(99i32), 'd' => .Some(100i32), 'e' => .Some(101i32),
+                'f' => .Some(102i32), 'g' => .Some(103i32), 'h' => .Some(104i32), 'i' => .Some(105i32), 'j' => .Some(106i32),
+                'k' => .Some(107i32), 'l' => .Some(108i32), 'm' => .Some(109i32), 'n' => .Some(110i32), 'o' => .Some(111i32),
+                'p' => .Some(112i32), 'q' => .Some(113i32), 'r' => .Some(114i32), 's' => .Some(115i32), 't' => .Some(116i32),
+                'u' => .Some(117i32), 'v' => .Some(118i32), 'w' => .Some(119i32), 'x' => .Some(120i32), 'y' => .Some(121i32),
+                'z' => .Some(122i32),
+                '0' => .Some(48i32), '1' => .Some(49i32), '2' => .Some(50i32), '3' => .Some(51i32), '4' => .Some(52i32),
+                '5' => .Some(53i32), '6' => .Some(54i32), '7' => .Some(55i32), '8' => .Some(56i32), '9' => .Some(57i32),
+                _ => .None,
+            }
+        }
+    }
+    .None
+}
+
+/// Parses a shortcut string like `"Ctrl+Shift+T"` or `"Alt+Space"`.
+fn parse_shortcut(spec: str) -> Option<(bool, bool, bool, i32)> {
+    let ctrl = false
+    let shift = false
+    let alt = false
+    let key = ""
+    for part in split(spec, '+') {
+        let t = std.text.lower(std.text.trim(part))
+        if t == "ctrl" || t == "control" { ctrl = true }
+        else if t == "shift" { shift = true }
+        else if t == "alt" { alt = true }
+        else if t.len() > 0u64 { key = t }
+    }
+    let .Some(code) = key_code_from_name(key) else { return .None }
+    .Some((ctrl, shift, alt, code))
+}
+
+/// Converts a shortcut string like `"Ctrl+Alt+Space"` to Win32 RegisterHotKey `(mods, vk)`.
+/// `mods` bits: 1 Alt, 2 Ctrl, 4 Shift.
+fn hotkey_mods_vk(spec: str) -> Option<(u32, u32)> {
+    if std.text.trim(spec).len() == 0u64 { return .None }
+    let .Some((ctrl, shift, alt, code)) = parse_shortcut(spec) else { return .None }
+    let mods: u32 = (if alt { 1u32 } else { 0u32 }) | (if ctrl { 2u32 } else { 0u32 }) | (if shift { 4u32 } else { 0u32 })
+    let vk: u32 = if code >= 97i32 && code <= 122i32 { (code - 32i32).to_u32() }
+        else if code >= 48i32 && code <= 57i32 { code.to_u32() }
+        else if code == 32i32 { 0x20u32 }
+        else if code == 96i32 { 0xC0u32 }
+        else if code == ui.engine.HOST_KEY_TAB { 0x09u32 }
+        else if code == ui.engine.HOST_KEY_LEFT { 0x25u32 }
+        else if code == ui.engine.HOST_KEY_UP { 0x26u32 }
+        else if code == ui.engine.HOST_KEY_RIGHT { 0x27u32 }
+        else if code == ui.engine.HOST_KEY_DOWN { 0x28u32 }
+        else { return .None }
+    .Some((mods, vk))
+}
+
+/// Parses `"action=Ctrl+Shift+X"` entries into typed `KeyBind` records.
+fn parse_binds(raw_list: Vec<str>) -> Vec<KeyBind> {
+    let out: Vec<KeyBind> = Vec.new<KeyBind>()
+    for item in raw_list {
+        let pair = split(item, '=')
+        if pair.len() != 2u64 { continue }
+        let .Some(cmd) = cmd_from_name(pair[0u64]) else { continue }
+        let .Some((ctrl, shift, alt, code)) = parse_shortcut(pair[1u64]) else { continue }
+        out.push(KeyBind { cmd, ctrl, shift, alt, code })
+    }
+    out
+}
+
+/// Formats a `KeyBind` back into a display string.
+fn format_bind(b: KeyBind) -> str {
+    let out = ""
+    if b.ctrl { out = "${out}Ctrl+" }
+    if b.alt { out = "${out}Alt+" }
+    if b.shift { out = "${out}Shift+" }
+    let key = if b.code == 32i32 { "Space" }
+        else if b.code == 96i32 { "Backtick" }
+        else if b.code == ui.engine.HOST_KEY_TAB { "Tab" }
+        else if b.code == ui.engine.HOST_KEY_LEFT { "Left" }
+        else if b.code == ui.engine.HOST_KEY_RIGHT { "Right" }
+        else if b.code == ui.engine.HOST_KEY_UP { "Up" }
+        else if b.code == ui.engine.HOST_KEY_DOWN { "Down" }
+        else if b.code == 61i32 { "=" }
+        else if b.code == 45i32 { "-" }
+        else if b.code >= 97i32 && b.code <= 122i32 {
+            match b.code {
+                97i32 => "A", 98i32 => "B", 99i32 => "C", 100i32 => "D", 101i32 => "E",
+                102i32 => "F", 103i32 => "G", 104i32 => "H", 105i32 => "I", 106i32 => "J",
+                107i32 => "K", 108i32 => "L", 109i32 => "M", 110i32 => "N", 111i32 => "O",
+                112i32 => "P", 113i32 => "Q", 114i32 => "R", 115i32 => "S", 116i32 => "T",
+                117i32 => "U", 118i32 => "V", 119i32 => "W", 120i32 => "X", 121i32 => "Y",
+                _ => "Z",
+            }
+        } else if b.code >= 48i32 && b.code <= 57i32 {
+            "${b.code - 48i32}"
+        } else { "" }
+    "${out}${key}"
+}
+
+/// Returns the active shortcut label for `cmd`, using a custom bind if present.
+fn shortcut_label(cmd: Cmd, fallback: str, binds: Vec<KeyBind>) -> str {
+    for b in binds {
+        if b.cmd == cmd { return format_bind(b) }
+    }
+    fallback.clone()
+}
+
+/// Checks custom shortcuts first, then built-in shortcuts (unless overridden by a custom bind for the same command).
+fn command_for_binds(code: i32, mods: vt.KeyMods, binds: Vec<KeyBind>) -> Option<Cmd> {
+    let c = if code >= 65i32 && code <= 90i32 { code + 32i32 } else { code }
+    for b in binds {
+        if b.ctrl == mods.ctrl && b.shift == mods.shift && b.alt == mods.alt && b.code == c {
+            return .Some(b.cmd)
+        }
+    }
+    let def = command_for(code, mods)
+    if def is .Some(cmd) {
+        for b in binds {
+            if b.cmd == cmd { return .None }
+        }
+    }
+    def
+}
 
 /// The app command for a host key event, or `None` when the key belongs to the shell.
 fn command_for(code: i32, mods: vt.KeyMods) -> Option<Cmd> {

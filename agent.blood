@@ -333,7 +333,10 @@ pub const UI_LINES: u64 = 16u64
 pub const UI_DEFAULT: u64 = 31u64
 
 /// The choices that stay after a restart.
-pub struct Settings { theme: u64, font: u64, shell: u64, motion: bool, sidebar: bool, notify: bool, list: u64, panel: u64, effects: u64, image: str, auto_panel: bool, fetch: bool, cursor: u64, font_family: u64, ui_flags: u64, tabs_top: bool, notify_secs: u64, prompt: str, smooth: bool }
+pub struct Settings { theme: u64, theme_name_str: str, font: u64, shell: u64, shell_name_str: str, motion: bool, sidebar: bool, notify: bool, list: u64, panel: u64, effects: u64, image: str, auto_panel: bool, fetch: bool, cursor: u64, font_family: u64, ui_flags: u64, tabs_top: bool, notify_secs: u64, prompt: str, smooth: bool, bg_opacity: u64, ligatures: bool, cmd_notice_secs: u64, dropdown_hotkey: str, dropdown_height: u64, colors: CustomColors, shortcuts: Vec<str> }
+
+/// The percent of the background picture. It lies over the text, so it stops at 60.
+fn opacity(percent: u64) -> u64 { if percent > 60u64 { 60u64 } else { percent } }
 
 fn number(text: str, fallback: u64) -> u64 {
     match percent_of(text) { .Some(n) => n, .None => fallback }
@@ -406,12 +409,77 @@ fn read_settings(text: str, base: Settings) -> Settings {
         }
         if pair.len() != 2u64 { continue }
         let v = pair[1u64].clone()
-        if pair[0u64] == "theme" { s.theme = named(v, THEME_COUNT, theme_name, s.theme) }
+        if pair[0u64] == "theme" {
+            s.theme_name_str = v.clone()
+            s.theme = named(v, THEME_COUNT, theme_name, s.theme)
+        }
         else if pair[0u64] == "font" { if number(v, 0u64) >= 8u64 && number(v, 0u64) <= 32u64 { s.font = number(v, 0u64) } }
-        else if pair[0u64] == "shell" { s.shell = named(v, PROFILE_COUNT, profile_name, s.shell) }
+        else if pair[0u64] == "shell" {
+            s.shell_name_str = v.clone()
+            s.shell = named(v, PROFILE_COUNT, profile_name, s.shell)
+        }
+        else if pair[0u64] == "font_ligatures" { s.ligatures = v != "off" }
+        else if pair[0u64] == "command_notice_seconds" {
+            let secs = number(v, s.cmd_notice_secs)
+            if secs <= 600u64 { s.cmd_notice_secs = secs }
+        }
+        else if pair[0u64] == "dropdown_hotkey" { s.dropdown_hotkey = v.clone() }
+        else if pair[0u64] == "dropdown_height" {
+            let pct = number(v, s.dropdown_height)
+            if pct >= 20u64 && pct <= 90u64 { s.dropdown_height = pct }
+        }
+        else if pair[0u64] == "color_bg" {
+            if parse_hex_color(v) is .Some(rgb) { s.colors.bg = rgb; s.colors.has = s.colors.has | CC_BG }
+            else if v.len() == 0u64 { s.colors.has = flag(s.colors.has, CC_BG, false) }
+        }
+        else if pair[0u64] == "color_surface" {
+            if parse_hex_color(v) is .Some(rgb) { s.colors.surface = rgb; s.colors.has = s.colors.has | CC_SURFACE }
+            else if v.len() == 0u64 { s.colors.has = flag(s.colors.has, CC_SURFACE, false) }
+        }
+        else if pair[0u64] == "color_text" {
+            if parse_hex_color(v) is .Some(rgb) { s.colors.text = rgb; s.colors.has = s.colors.has | CC_TEXT }
+            else if v.len() == 0u64 { s.colors.has = flag(s.colors.has, CC_TEXT, false) }
+        }
+        else if pair[0u64] == "color_muted" {
+            if parse_hex_color(v) is .Some(rgb) { s.colors.muted = rgb; s.colors.has = s.colors.has | CC_MUTED }
+            else if v.len() == 0u64 { s.colors.has = flag(s.colors.has, CC_MUTED, false) }
+        }
+        else if pair[0u64] == "color_accent" {
+            if parse_hex_color(v) is .Some(rgb) { s.colors.accent = rgb; s.colors.has = s.colors.has | CC_ACCENT }
+            else if v.len() == 0u64 { s.colors.has = flag(s.colors.has, CC_ACCENT, false) }
+        }
+        else if pair[0u64] == "color_second" {
+            if parse_hex_color(v) is .Some(rgb) { s.colors.second = rgb; s.colors.has = s.colors.has | CC_SECOND }
+            else if v.len() == 0u64 { s.colors.has = flag(s.colors.has, CC_SECOND, false) }
+        }
+        else if pair[0u64] == "color_added" {
+            if parse_hex_color(v) is .Some(rgb) { s.colors.added = rgb; s.colors.has = s.colors.has | CC_ADDED }
+            else if v.len() == 0u64 { s.colors.has = flag(s.colors.has, CC_ADDED, false) }
+        }
+        else if pair[0u64] == "color_removed" {
+            if parse_hex_color(v) is .Some(rgb) { s.colors.removed = rgb; s.colors.has = s.colors.has | CC_REMOVED }
+            else if v.len() == 0u64 { s.colors.has = flag(s.colors.has, CC_REMOVED, false) }
+        }
+        else if pair[0u64] == "color_warning" {
+            if parse_hex_color(v) is .Some(rgb) { s.colors.warning = rgb; s.colors.has = s.colors.has | CC_WARNING }
+            else if v.len() == 0u64 { s.colors.has = flag(s.colors.has, CC_WARNING, false) }
+        }
+        else if std.text.starts_with(pair[0u64], "shortcut_") {
+            let act_name = pair[0u64][9u64..pair[0u64].len()]
+            let entry = "${act_name}=${v}"
+            let replaced = false
+            for idx in 0u64..s.shortcuts.len() {
+                if std.text.starts_with(s.shortcuts[idx], "${act_name}=") {
+                    s.shortcuts[idx] = entry.clone()
+                    replaced = true
+                }
+            }
+            if !replaced { s.shortcuts.push(entry) }
+        }
         else if pair[0u64] == "animations" { s.motion = v != "off" }
         else if pair[0u64] == "panel_opens_itself" { s.auto_panel = v == "on" }
         else if pair[0u64] == "smooth_scroll" { s.smooth = v != "off" }
+        else if pair[0u64] == "background_opacity" { s.bg_opacity = opacity(number(v, s.bg_opacity)) }
         else if pair[0u64] == "fast_fetch" { s.fetch = v == "on" }
         else if pair[0u64] == "sidebar" { s.sidebar = v != "off" }
         else if pair[0u64] == "tabs_top" { s.tabs_top = v == "on" }
@@ -450,8 +518,30 @@ fn plain_line(line: str) -> str {
 
 fn onoff(v: bool) -> str { if v { "on" } else { "off" } }
 
+fn color_json_line(key: str, has: u64, bit: u64, val: u32) -> str {
+    if (has & bit) != 0u64 { "  \"${key}\": ${json_text(hex_color(val))},\n" } else { "" }
+}
+
 fn write_settings(s: Settings) -> str {
-    "{\n  \"theme\": ${json_text(theme_name(s.theme))},\n  \"font\": ${s.font},\n  \"font_family\": ${json_text(font_label(s.font_family))},\n  \"cursor\": ${json_text(cursor_name(s.cursor))},\n  \"shell\": ${json_text(profile_name(s.shell))},\n  \"prompt_theme\": ${json_text(s.prompt)},\n  \"background_image\": ${json_text(s.image)},\n  \"tabs_top\": ${s.tabs_top},\n  \"sidebar\": ${s.sidebar},\n  \"sidebar_width\": ${s.list},\n  \"panel_width\": ${s.panel},\n  \"panel_opens_itself\": ${s.auto_panel},\n  \"animations\": ${s.motion},\n  \"smooth_scroll\": ${s.smooth},\n  \"notify\": ${s.notify},\n  \"notification_seconds\": ${s.notify_secs},\n  \"fast_fetch\": ${s.fetch},\n  \"show_limits\": ${(s.ui_flags & UI_LIMIT) != 0u64},\n  \"show_usage\": ${(s.ui_flags & UI_USAGE) != 0u64},\n  \"show_clock\": ${(s.ui_flags & UI_CLOCK) != 0u64},\n  \"show_file_name\": ${(s.ui_flags & UI_FILE) != 0u64},\n  \"show_line_counts\": ${(s.ui_flags & UI_LINES) != 0u64},\n  \"cursor_trail\": ${(s.effects & FX_TRAIL) != 0u64},\n  \"soft_blink\": ${(s.effects & FX_BLINK) != 0u64},\n  \"bell_and_success\": ${(s.effects & FX_SWEEP) != 0u64},\n  \"dim_side_cells\": ${(s.effects & FX_DIM) != 0u64},\n  \"spotlight\": ${(s.effects & FX_SPOT) != 0u64},\n  \"old_screen\": ${(s.effects & FX_CRT) != 0u64}\n}\n"
+    let theme_out = if s.theme_name_str.len() > 0u64 { s.theme_name_str.clone() } else { theme_name(s.theme) }
+    let shell_out = if s.shell_name_str.len() > 0u64 { s.shell_name_str.clone() } else { profile_name(s.shell) }
+    let extra = ""
+    extra = "${extra}${color_json_line("color_bg", s.colors.has, CC_BG, s.colors.bg)}"
+    extra = "${extra}${color_json_line("color_surface", s.colors.has, CC_SURFACE, s.colors.surface)}"
+    extra = "${extra}${color_json_line("color_text", s.colors.has, CC_TEXT, s.colors.text)}"
+    extra = "${extra}${color_json_line("color_muted", s.colors.has, CC_MUTED, s.colors.muted)}"
+    extra = "${extra}${color_json_line("color_accent", s.colors.has, CC_ACCENT, s.colors.accent)}"
+    extra = "${extra}${color_json_line("color_second", s.colors.has, CC_SECOND, s.colors.second)}"
+    extra = "${extra}${color_json_line("color_added", s.colors.has, CC_ADDED, s.colors.added)}"
+    extra = "${extra}${color_json_line("color_removed", s.colors.has, CC_REMOVED, s.colors.removed)}"
+    extra = "${extra}${color_json_line("color_warning", s.colors.has, CC_WARNING, s.colors.warning)}"
+    for sc in s.shortcuts {
+        let pair = split(sc, '=')
+        if pair.len() == 2u64 {
+            extra = "${extra}  \"shortcut_${pair[0u64]}\": ${json_text(pair[1u64])},\n"
+        }
+    }
+    "{\n  \"theme\": ${json_text(theme_out)},\n  \"font\": ${s.font},\n  \"font_family\": ${json_text(font_label(s.font_family))},\n  \"font_ligatures\": ${s.ligatures},\n  \"cursor\": ${json_text(cursor_name(s.cursor))},\n  \"shell\": ${json_text(shell_out)},\n  \"prompt_theme\": ${json_text(s.prompt)},\n  \"background_image\": ${json_text(s.image)},\n  \"background_opacity\": ${s.bg_opacity},\n  \"tabs_top\": ${s.tabs_top},\n  \"sidebar\": ${s.sidebar},\n  \"sidebar_width\": ${s.list},\n  \"panel_width\": ${s.panel},\n  \"panel_opens_itself\": ${s.auto_panel},\n  \"animations\": ${s.motion},\n  \"smooth_scroll\": ${s.smooth},\n  \"notify\": ${s.notify},\n  \"notification_seconds\": ${s.notify_secs},\n  \"command_notice_seconds\": ${s.cmd_notice_secs},\n  \"dropdown_hotkey\": ${json_text(s.dropdown_hotkey)},\n  \"dropdown_height\": ${s.dropdown_height},\n  \"fast_fetch\": ${s.fetch},\n${extra}  \"show_limits\": ${(s.ui_flags & UI_LIMIT) != 0u64},\n  \"show_usage\": ${(s.ui_flags & UI_USAGE) != 0u64},\n  \"show_clock\": ${(s.ui_flags & UI_CLOCK) != 0u64},\n  \"show_file_name\": ${(s.ui_flags & UI_FILE) != 0u64},\n  \"show_line_counts\": ${(s.ui_flags & UI_LINES) != 0u64},\n  \"cursor_trail\": ${(s.effects & FX_TRAIL) != 0u64},\n  \"soft_blink\": ${(s.effects & FX_BLINK) != 0u64},\n  \"bell_and_success\": ${(s.effects & FX_SWEEP) != 0u64},\n  \"dim_side_cells\": ${(s.effects & FX_DIM) != 0u64},\n  \"spotlight\": ${(s.effects & FX_SPOT) != 0u64},\n  \"old_screen\": ${(s.effects & FX_CRT) != 0u64}\n}\n"
 }
 
 /// One shell of the last run: its profile, whether Claude Code ran in it, and its folder.

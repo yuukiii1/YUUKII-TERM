@@ -12,6 +12,38 @@ extern service Native {
     fn yk_frame(i: u32, mut out: [u8]) -> u32 = "yk_frame"
     fn yk_pick(host: u64, mut out: [u8]) -> u64 = "yk_pick"
     fn yk_new(dir: [u8], shell: u32) -> u32 = "yk_new"
+    fn yk_new_at(dir: [u8], shell: u32, use_cursor: u32) -> u32 = "yk_new_at"
+    fn yk_move_win(host: u64, x: i32, y: i32) -> u32 = "yk_move_win"
+    fn yk_hotkey(host: u64, mods: u32, vk: u32) -> u32 = "yk_hotkey"
+    fn yk_hotkey_hit() -> u32 = "yk_hotkey_hit"
+    fn yk_dropdown(host: u64, height_pct: u32) -> u32 = "yk_dropdown"
+    fn yk_list_dir(dir: [u8], mut out: [u8]) -> u64 = "yk_list_dir"
+    fn yk_open_path(path: [u8]) -> u32 = "yk_open_path"
+    fn yk_drag_preview(show: u32, label: [u8]) -> u32 = "yk_drag_preview"
+    fn yk_dock_at_cursor(dir: [u8], shell: u32) -> u32 = "yk_dock_at_cursor"
+    fn yk_take_docked(mut out: [u8]) -> u64 = "yk_take_docked"
+}
+
+/// Returns a `shell|dir` tab sent from another Yuukii window, or empty string when none.
+fn take_docked_tab() -> str needs { Native } {
+    let buf = std.buf.filled<u8>(2048u64, 0u8)
+    let n = Native.yk_take_docked(mut std.buf.slice_mut<u8>(mut buf, 0u64, 2048u64))
+    if n == 0u64 { return "" }
+    try { std.buf.slice<u8>(buf, 0u64, n).to_str()?.clone() } catch { std.Malformed { .. } => "" }
+}
+
+/// Lists `*.json` file names inside `dir`. Empty when the folder is missing or has none.
+fn list_json_files(dir: str) -> Vec<str> needs { Native } {
+    let out: Vec<str> = Vec.new<str>()
+    let buf = std.buf.filled<u8>(8192u64, 0u8)
+    let n = Native.yk_list_dir(std.bytes.of_str(dir).view_of(), mut std.buf.slice_mut<u8>(mut buf, 0u64, 8192u64))
+    if n == 0u64 { return out }
+    let text = try { std.buf.slice<u8>(buf, 0u64, n).to_str()?.clone() } catch { std.Malformed { .. } => "" }
+    for name in split(text, '\n') {
+        let clean = plain_line(name)
+        if clean.len() > 0u64 { out.push(clean) }
+    }
+    out
 }
 
 /// The picture file that the user picks in the Windows dialog. Empty when the dialog is closed.

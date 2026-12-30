@@ -147,7 +147,7 @@ fn word_cells(raw_t: u64) -> Vec<u64> {
 
 /// Compact animated dot wordmark inside the top-left `logo` block.
 fn logo_view(app: App, mut v: ui.View<Msg>) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let inks = v.style(ui.Style { bg: .Some(ink(p.bg)) })
     let dim = v.style(ui.Style { bg: .Some(ink(mix(p.accent, p.bg, 55u32))) })
     let step: f32 = 1.75
@@ -176,7 +176,7 @@ fn logo_view(app: App, mut v: ui.View<Msg>) {
 
 /// The whole window while the app starts.
 fn splash_view(app: App, mut v: ui.View<Msg>) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let page = v.style(ui.Style { bg: .Some(ink(p.bg)) })
     let inks = v.style(ui.Style { bg: .Some(ink(p.text)) })
     let flakes = v.style(ui.Style { bg: .Some(ink(p.accent)) })

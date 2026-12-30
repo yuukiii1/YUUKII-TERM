@@ -93,6 +93,104 @@ fn folder_of(path: str) -> str {
     first(if last.len() > 0u64 { last } else { path }, 22u64)
 }
 
+/// A user-defined shell profile loaded from `%APPDATA%\yuukii\profiles.json` (or `profiles.txt`).
+pub struct CustomProfile { name: str, icon: str, program: str, args: str }
+
+pub const SAMPLE_PROFILES: str = "{\n  \"name\": \"nushell\",\n  \"icon\": \"◇\",\n  \"program\": \"nu.exe\",\n  \"args\": \"\"\n}\n"
+
+/// Splits an argument string by spaces, honoring double quotes.
+fn split_args(args: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let cur = ""
+    let quoted = false
+    for c in args.chars() {
+        if c == '"' {
+            quoted = !quoted
+        } else if c == ' ' && !quoted {
+            if cur.len() > 0u64 {
+                out.push(cur.clone())
+                cur = ""
+            }
+        } else {
+            std.text.push_char(mut cur, c)
+        }
+    }
+    if cur.len() > 0u64 { out.push(cur) }
+    out
+}
+
+/// Parses custom shell profiles from `profiles.json` (one object per block) or `name|icon|program|args` lines.
+fn parse_profiles(text: str) -> Vec<CustomProfile> {
+    let out: Vec<CustomProfile> = Vec.new<CustomProfile>()
+    let name = ""
+    let icon = "⌘"
+    let program = ""
+    let args = ""
+    let in_obj = false
+    for raw in split(text, '\n') {
+        let line = plain_line(raw)
+        if line.len() == 0u64 { continue }
+        // Support simple pipe-delimited format: name|icon|program|args
+        if !in_obj && !std.text.starts_with(line, "{") && !std.text.starts_with(line, "\"") && std.text.contains(line, "|") {
+            let f = split(line, '|')
+            if f.len() >= 3u64 && f[0u64].len() > 0u64 && f[2u64].len() > 0u64 && out.len() < 16u64 {
+                let ic = if f[1u64].len() > 0u64 { f[1u64].clone() } else { "⌘" }
+                let ag = if f.len() >= 4u64 { f[3u64].clone() } else { "" }
+                out.push(CustomProfile { name: f[0u64].clone(), icon: ic, program: f[2u64].clone(), args: ag })
+            }
+            continue
+        }
+        if std.text.contains(line, "{") {
+            in_obj = true
+            name = ""
+            icon = "⌘"
+            program = ""
+            args = ""
+        }
+        let pair = split(flat_line(line), '=')
+        if pair.len() >= 2u64 {
+            let k = pair[0u64]
+            let v = pair[1u64].clone()
+            for i in 2u64..pair.len() { v = "${v}=${pair[i]}" }
+            if k == "name" { name = v }
+            else if k == "icon" && v.len() > 0u64 { icon = v }
+            else if k == "program" { program = v }
+            else if k == "args" { args = v }
+        }
+        if std.text.contains(line, "}") && in_obj {
+            in_obj = false
+            if name.len() > 0u64 && program.len() > 0u64 && out.len() < 16u64 {
+                out.push(CustomProfile { name: name.clone(), icon: icon.clone(), program: program.clone(), args: args.clone() })
+            }
+        }
+    }
+    out
+}
+
+/// Name of built-in or custom profile `i`.
+fn any_profile_name(i: u64, extras: Vec<CustomProfile>) -> str {
+    let total = PROFILE_COUNT + extras.len()
+    let idx = if total > 0u64 { i % total } else { 0u64 }
+    if idx < PROFILE_COUNT { profile_name(idx) } else { extras[idx - PROFILE_COUNT].name.clone() }
+}
+
+/// Icon of built-in or custom profile `i`.
+fn any_profile_icon(i: u64, extras: Vec<CustomProfile>) -> str {
+    let total = PROFILE_COUNT + extras.len()
+    let idx = if total > 0u64 { i % total } else { 0u64 }
+    if idx < PROFILE_COUNT { profile_icon(idx) } else { extras[idx - PROFILE_COUNT].icon.clone() }
+}
+
+/// Starts a custom profile in `dir`.
+fn spawn_custom_profile(p: CustomProfile, dir: str, size: vt.GridSize) -> Option<ui.terminal.LocalSession> needs { pty.PtySys, std.os.Libc } {
+    let parts = split_args(p.args)
+    try {
+        .Some(ui.terminal.LocalSession.spawn(p.program, parts, dir, size)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
 /// Starts profile `i` in `dir`. `pwsh` falls back to Windows PowerShell.
 fn spawn_profile(i: u64, fetch: u64, dir: str, size: vt.GridSize) -> Option<ui.terminal.LocalSession> needs { pty.PtySys, std.os.Libc } {
     // `fetch`: 0 no fast fetch, 1 the logo turns, 2 the logo stays still, 3 the prompt theme picker. The scripts

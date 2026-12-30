@@ -13,10 +13,126 @@ extern uint32_t blood_win_set_titlebar(void *hwnd, float height_pt, uint32_t fla
 extern uint64_t blood_ui_reload_shaders(uint64_t host, const uint8_t *src, uint64_t len);
 
 #define BTN_W 46.0f
+#define YK_HOTKEY_ID 77
 static float g_left_pt, g_bar_pt;
 static HWND g_hwnd;
 static char g_drop[8192];
 static size_t g_drop_len;
+static int g_hotkey_hit;
+static int g_dropdown_on;
+static RECT g_saved_rect;
+static int g_has_saved;
+static HWND g_ghost;
+static char g_ghost_label[128];
+static int g_ghost_dock;
+static char g_recv_tab[2048];
+static size_t g_recv_len;
+#define YK_COPYDATA_TAB 0x59554B31u
+#define YK_PROP L"YuukiiTerminalWindow"
+
+// Walks up to the top-level HWND under the cursor and checks if it's another Yuukii window.
+static HWND find_other_yuukii(POINT pt) {
+    HWND w = WindowFromPoint(pt);
+    if (!w) return NULL;
+    HWND top = GetAncestor(w, GA_ROOT);
+    if (!top || top == g_hwnd || top == g_ghost) return NULL;
+    if (GetPropW(top, YK_PROP)) return top;
+    return NULL;
+}
+
+static LRESULT CALLBACK ghost_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(h, &ps);
+        RECT rc;
+        GetClientRect(h, &rc);
+        HBRUSH bg = CreateSolidBrush(RGB(24, 26, 31));
+        HBRUSH br = CreateSolidBrush(g_ghost_dock ? RGB(95, 211, 141) : RGB(122, 162, 247));
+        FillRect(dc, &rc, bg);
+        FrameRect(dc, &rc, br);
+        // Header strip mimic like a dragged window
+        RECT hdr = { rc.left + 1, rc.top + 1, rc.right - 1, rc.top + 28 };
+        HBRUSH hbg = CreateSolidBrush(RGB(16, 17, 20));
+        FillRect(dc, &hdr, hbg);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, g_ghost_dock ? RGB(95, 211, 141) : RGB(232, 233, 237));
+        wchar_t wl[160];
+        wchar_t raw[128];
+        int n = MultiByteToWideChar(CP_UTF8, 0, g_ghost_label, -1, raw, 127);
+        if (n > 1) {
+            if (g_ghost_dock) _snwprintf(wl, 159, L"↳ dock: %ls", raw);
+            else wcscpy(wl, raw);
+            RECT tr = { hdr.left + 10, hdr.top, hdr.right - 10, hdr.bottom };
+            DrawTextW(dc, wl, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
+        DeleteObject(hbg);
+        DeleteObject(bg);
+        DeleteObject(br);
+        EndPaint(h, &ps);
+        return 0;
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+
+// Shows or hides a translucent floating ghost window following the mouse while tearing off a tab.
+// Highlights green when hovering over another Yuukii window to indicate re-docking.
+uint32_t yk_drag_preview(uint32_t show, const uint8_t *label, size_t len) {
+    if (!show) {
+        if (g_ghost) ShowWindow(g_ghost, SW_HIDE);
+        return 1;
+    }
+    if (!g_ghost) {
+        WNDCLASSW wc = { 0 };
+        wc.lpfnWndProc = ghost_proc;
+        wc.hInstance = GetModuleHandleW(NULL);
+        wc.lpszClassName = L"YuukiiDragGhost";
+        RegisterClassW(&wc);
+        g_ghost = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
+            wc.lpszClassName, L"", WS_POPUP, 0, 0, 260, 150, NULL, NULL, wc.hInstance, NULL);
+        if (!g_ghost) return 0;
+        SetLayeredWindowAttributes(g_ghost, 0, 185, LWA_ALPHA);
+    }
+    size_t copy = len < sizeof(g_ghost_label) - 1 ? len : sizeof(g_ghost_label) - 1;
+    memcpy(g_ghost_label, label, copy);
+    g_ghost_label[copy] = 0;
+    POINT pt;
+    if (GetCursorPos(&pt)) {
+        g_ghost_dock = find_other_yuukii(pt) != NULL;
+        SetWindowPos(g_ghost, HWND_TOPMOST, pt.x - 120, pt.y - 16, 260, 150, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        InvalidateRect(g_ghost, NULL, TRUE);
+    }
+    return (uint32_t)(g_ghost_dock ? 2 : 1);
+}
+
+// Sends a dragged tab (`shell|dir`) to another Yuukii window under the cursor. Returns 1 if docked into another window.
+uint32_t yk_dock_at_cursor(const uint8_t *dir, size_t len, uint32_t shell) {
+    POINT pt;
+    if (!GetCursorPos(&pt)) return 0;
+    HWND target = find_other_yuukii(pt);
+    if (!target) return 0;
+    char buf[2048];
+    int head = snprintf(buf, sizeof buf, "%u|", shell);
+    if (head <= 0) return 0;
+    size_t copy = len < sizeof(buf) - (size_t)head - 1 ? len : sizeof(buf) - (size_t)head - 1;
+    memcpy(buf + head, dir, copy);
+    buf[head + copy] = 0;
+    COPYDATASTRUCT cds;
+    cds.dwData = YK_COPYDATA_TAB;
+    cds.cbData = (DWORD)(head + copy);
+    cds.lpData = buf;
+    SendMessageW(target, WM_COPYDATA, (WPARAM)g_hwnd, (LPARAM)&cds);
+    SetForegroundWindow(target);
+    return 1;
+}
+
+// Returns a tab payload (`shell|dir`) received from another Yuukii window, once.
+uint64_t yk_take_docked(uint8_t *out, size_t cap) {
+    size_t n = g_recv_len < cap ? g_recv_len : cap;
+    memcpy(out, g_recv_tab, n);
+    g_recv_len = 0;
+    return (uint64_t)n;
+}
 
 static float pt_scale(HWND h) { UINT d = GetDpiForWindow(h); return (d >= 48 ? d : 96) / 96.0f; }
 
@@ -38,6 +154,22 @@ static void add_drop(HDROP d) {
 
 static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
     (void)id; (void)ref;
+    if (msg == WM_COPYDATA) {
+        COPYDATASTRUCT *cds = (COPYDATASTRUCT *)lp;
+        if (cds && cds->dwData == YK_COPYDATA_TAB && cds->lpData && cds->cbData > 0) {
+            size_t n = cds->cbData < sizeof(g_recv_tab) ? (size_t)cds->cbData : sizeof(g_recv_tab);
+            memcpy(g_recv_tab, cds->lpData, n);
+            g_recv_len = n;
+            return TRUE;
+        }
+    }
+    if (msg == WM_HOTKEY && wp == YK_HOTKEY_ID) {
+        g_hotkey_hit = 1;
+        return 0;
+    }
+    if (msg == WM_DESTROY) {
+        UnregisterHotKey(h, YK_HOTKEY_ID);
+    }
     if (msg == WM_DROPFILES) {
         add_drop((HDROP)wp);
         DragFinish((HDROP)wp);
@@ -55,7 +187,8 @@ static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id
         GetClientRect(h, &c);
         float s = pt_scale(h);
         // Yuukii draws the three buttons and the left part of its bar: clicks there are its own.
-        if (r != HTCAPTION || p.x < g_left_pt * s || (p.x >= c.right - 3.0f * BTN_W * s && p.y < g_bar_pt * s)) return HTCLIENT;
+        // The top-left app name block (0..66 pt) drags the window.
+        if (r != HTCAPTION || (p.x >= 66.0f * s && p.x < g_left_pt * s) || (p.x >= c.right - 3.0f * BTN_W * s && p.y < g_bar_pt * s)) return HTCLIENT;
     }
     return r;
 }
@@ -68,6 +201,7 @@ uint32_t yk_attach(uint64_t host, float left_pt, float bar_pt) {
     g_bar_pt = bar_pt;
     if (g_hwnd != h) {
         g_hwnd = h;
+        SetPropW(h, YK_PROP, (HANDLE)1);
         SetWindowSubclass(h, proc, 1, 0);
         DragAcceptFiles(h, TRUE);
         // 1 is BLOOD_WIN_TITLEBAR_CUSTOM_BUTTONS: the host draws no buttons of its own.
@@ -85,21 +219,141 @@ uint32_t yk_window(uint64_t host, uint32_t cmd) {
     return 1;
 }
 
-// One more Yuukii window with one shell of type `shell` in `dir`. No command line shell reads the folder name.
-uint32_t yk_new(const uint8_t *dir, size_t len, uint32_t shell) {
-    wchar_t exe[1024], wdir[1024], line[2200];
+// Registers or clears the global drop-down hotkey. `mods`: 1 Alt, 2 Ctrl, 4 Shift.
+uint32_t yk_hotkey(uint64_t host, uint32_t mods, uint32_t vk) {
+    HWND h = (HWND)blood_win_hwnd_for_host(host);
+    if (!h) return 0;
+    UnregisterHotKey(h, YK_HOTKEY_ID);
+    if (vk == 0) return 1;
+    UINT wmods = MOD_NOREPEAT;
+    if (mods & 1u) wmods |= MOD_ALT;
+    if (mods & 2u) wmods |= MOD_CONTROL;
+    if (mods & 4u) wmods |= MOD_SHIFT;
+    return RegisterHotKey(h, YK_HOTKEY_ID, wmods, vk) ? 1u : 0u;
+}
+
+uint32_t yk_hotkey_hit(void) {
+    int hit = g_hotkey_hit;
+    g_hotkey_hit = 0;
+    return (uint32_t)hit;
+}
+
+// Toggles the window as a top-docked drop-down terminal at `height_pct` of the monitor work area.
+uint32_t yk_dropdown(uint64_t host, uint32_t height_pct) {
+    HWND h = (HWND)blood_win_hwnd_for_host(host);
+    if (!h) return 0;
+    if (height_pct < 20u) height_pct = 20u;
+    if (height_pct > 90u) height_pct = 90u;
+    if (g_dropdown_on && IsWindowVisible(h)) {
+        ShowWindow(h, SW_HIDE);
+        g_dropdown_on = 0;
+        if (g_has_saved) {
+            SetWindowPos(h, NULL, g_saved_rect.left, g_saved_rect.top,
+                g_saved_rect.right - g_saved_rect.left, g_saved_rect.bottom - g_saved_rect.top,
+                SWP_NOZORDER | SWP_NOACTIVATE);
+            g_has_saved = 0;
+        }
+        return 0;
+    }
+    if (!g_has_saved) {
+        GetWindowRect(h, &g_saved_rect);
+        g_has_saved = 1;
+    }
+    HMONITOR mon = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi = { sizeof mi };
+    if (GetMonitorInfoW(mon, &mi)) {
+        int mw = mi.rcWork.right - mi.rcWork.left;
+        int mh = mi.rcWork.bottom - mi.rcWork.top;
+        int dh = (int)((int64_t)mh * (int64_t)height_pct / 100);
+        SetWindowPos(h, HWND_TOPMOST, mi.rcWork.left, mi.rcWork.top, mw, dh, SWP_SHOWWINDOW);
+        SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    }
+    ShowWindow(h, SW_SHOW);
+    SetForegroundWindow(h);
+    g_dropdown_on = 1;
+    return 1;
+}
+
+// Moves the window to screen coordinates (x, y), clamped to the nearest monitor work area.
+uint32_t yk_move_win(uint64_t host, int32_t x, int32_t y) {
+    HWND h = (HWND)blood_win_hwnd_for_host(host);
+    if (!h) return 0;
+    POINT pt = { x + 120, y + 16 };
+    HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi = { sizeof mi };
+    if (GetMonitorInfoW(mon, &mi)) {
+        if (x < mi.rcWork.left) x = mi.rcWork.left;
+        if (y < mi.rcWork.top) y = mi.rcWork.top;
+        if (x > mi.rcWork.right - 220) x = mi.rcWork.right - 220;
+        if (y > mi.rcWork.bottom - 120) y = mi.rcWork.bottom - 120;
+    }
+    SetWindowPos(h, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW);
+    SetForegroundWindow(h);
+    return 1u;
+}
+
+// Opens a folder or file with Windows ShellExecuteW (no cmd.exe quoting issues or flash).
+uint32_t yk_open_path(const uint8_t *path, size_t len) {
+    if (!len) return 0;
+    wchar_t w[1024];
+    int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)path, (int)len, w, 1022);
+    if (n <= 0) return 0;
+    w[n] = 0;
+    HINSTANCE r = ShellExecuteW(NULL, L"open", w, NULL, NULL, SW_SHOWNORMAL);
+    return (uintptr_t)r > 32 ? 1u : 0u;
+}
+
+// Lists `*.json` file names in `dir`, separated by `\n`.
+uint64_t yk_list_dir(const uint8_t *dir, size_t len, uint8_t *out, size_t cap) {
+    if (!len || !cap) return 0;
+    wchar_t pat[1024];
+    int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)dir, (int)len, pat, 1015);
+    if (n <= 0) return 0;
+    if (pat[n - 1] != L'\\' && pat[n - 1] != L'/') pat[n++] = L'\\';
+    wcscpy(pat + n, L"*.json");
+    WIN32_FIND_DATAW fd;
+    HANDLE hf = FindFirstFileW(pat, &fd);
+    if (hf == INVALID_HANDLE_VALUE) return 0;
+    size_t pos = 0;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        char u[512];
+        int un = WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, u, sizeof u, NULL, NULL);
+        if (un <= 1) continue;
+        if (pos + (size_t)un + 1 >= cap) break;
+        memcpy(out + pos, u, (size_t)(un - 1));
+        pos += (size_t)(un - 1);
+        out[pos++] = '\n';
+    } while (FindNextFileW(hf, &fd));
+    FindClose(hf);
+    return (uint64_t)pos;
+}
+
+// One more Yuukii window with one shell of type `shell` in `dir`. If `use_cursor` is set, opens at the pointer.
+uint32_t yk_new_at(const uint8_t *dir, size_t len, uint32_t shell, uint32_t use_cursor) {
+    wchar_t exe[1024], wdir[1024], line[2400];
     int n = len ? MultiByteToWideChar(CP_UTF8, 0, (const char *)dir, (int)len, wdir, 1022) : 0;
     if (!GetModuleFileNameW(NULL, exe, 1024)) return 0;
     // A backslash before the closing quote would escape it.
     if (n > 0 && wdir[n - 1] == L'\\') wdir[n++] = L'\\';
     wdir[n] = 0;
-    swprintf(line, 2200, L"\"%ls\" --shell %u --dir \"%ls\"", exe, shell, wdir);
+    POINT pt = { 0, 0 };
+    if (use_cursor && GetCursorPos(&pt)) {
+        swprintf(line, 2400, L"\"%ls\" --shell %u --dir \"%ls\" --x %ld --y %ld", exe, shell, wdir, (long)(pt.x - 120), (long)(pt.y - 16));
+    } else {
+        swprintf(line, 2400, L"\"%ls\" --shell %u --dir \"%ls\"", exe, shell, wdir);
+    }
     STARTUPINFOW si = { sizeof si };
     PROCESS_INFORMATION pi;
     if (!CreateProcessW(exe, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) return 0;
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     return 1;
+}
+
+// One more Yuukii window with one shell of type `shell` in `dir`. No command line shell reads the folder name.
+uint32_t yk_new(const uint8_t *dir, size_t len, uint32_t shell) {
+    return yk_new_at(dir, len, shell, 0u);
 }
 
 // Gives the paths of the dropped files, once.
@@ -130,7 +384,7 @@ static int gdip(void) {
 }
 
 #define BG_SIDE 1600
-#define BG_ALPHA 20
+
 #define BG_FRAMES 300
 #define BG_BYTES (96u * 1024u * 1024u)
 
@@ -144,7 +398,7 @@ int __stdcall GdipGetPropertyItem(void *image, ULONG id, UINT size, Prop *item);
 static uint8_t *g_px;
 static UINT g_w, g_h, g_frames, g_end_ms[BG_FRAMES];
 
-// Draws the frame that is selected in `src`, faint, as RGBA.
+// Draws the frame that is selected in `src` as RGBA. The window sets how faint it shows.
 static int draw_frame(void *src, uint8_t *out) {
     void *dst = NULL, *g = NULL;
     // 0x26200A is 32 bits ARGB: B, G, R, A in memory.
@@ -156,8 +410,7 @@ static int draw_frame(void *src, uint8_t *out) {
         uint8_t b = out[i];
         out[i] = out[i + 2];
         out[i + 2] = b;
-        out[i + 3] = (uint8_t)(out[i + 3] * BG_ALPHA / 255);
-    }
+            }
     return ok;
 }
 

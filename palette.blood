@@ -39,32 +39,42 @@ fn act(mut list: Vec<Act>, query: str, name: str, keys: str, msg: Msg) {
 /// The commands that fit the query, with what each setting is now.
 fn commands(app: App, query: str) -> Vec<Act> {
     let l: Vec<Act> = Vec.new<Act>()
-    act(mut l, query, "new shell", "Ctrl+Shift+T", .Do(Cmd.NewTab))
-    act(mut l, query, "split shell", "Ctrl+Shift+D", .Do(Cmd.Split))
-    act(mut l, query, "close shell", "Ctrl+Shift+W", .Do(Cmd.Close))
-    act(mut l, query, "next shell", "Ctrl+Tab", .Do(Cmd.NextTab))
-    act(mut l, query, "new worktree shell", "Ctrl+Shift+N", .Worktree)
-    for i in 0u64..PROFILE_COUNT { act(mut l, query, "open ${profile_name(i)} shell", "", .NewShell(i)) }
+    let b = app.binds
+    act(mut l, query, "new shell", shortcut_label(Cmd.NewTab, "Ctrl+Shift+T", b), .Do(Cmd.NewTab))
+    act(mut l, query, "split shell", shortcut_label(Cmd.Split, "Ctrl+Shift+D", b), .Do(Cmd.Split))
+    act(mut l, query, "close shell", shortcut_label(Cmd.Close, "Ctrl+Shift+W", b), .Do(Cmd.Close))
+    act(mut l, query, "detach tab to new window", shortcut_label(Cmd.Detach, "", b), .Detach)
+    act(mut l, query, "toggle drop-down window", shortcut_label(Cmd.DropDown, app.dropdown_hotkey, b), .DropDown)
+    act(mut l, query, "next shell", shortcut_label(Cmd.NextTab, "Ctrl+Tab", b), .Do(Cmd.NextTab))
+    act(mut l, query, "new worktree shell", shortcut_label(Cmd.Worktree, "Ctrl+Shift+N", b), .Worktree)
+    for i in 0u64..(PROFILE_COUNT + app.profiles.len()) { act(mut l, query, "open ${any_profile_name(i, app.profiles)} shell", "", .NewShell(i)) }
     act(mut l, query, "go to the shell that waits", "", .Waiting)
     act(mut l, query, "open settings", "", .Section(3u64))
     act(mut l, query, "open account", "", .Section(2u64))
     act(mut l, query, "open themes", "", .Themes)
-    act(mut l, query, "next theme", "Ctrl+Shift+E", .NextTheme)
+    act(mut l, query, "open theme folder", "", .OpenThemesDir)
+    act(mut l, query, "open custom profiles file", "", .OpenProfiles)
+    act(mut l, query, "next theme", shortcut_label(Cmd.NextTheme, "Ctrl+Shift+E", b), .NextTheme)
+    for i in 0u64..app.extra_themes.len() { act(mut l, query, "theme: ${app.extra_themes[i].name}", "file", .Theme(i)) }
     act(mut l, query, "open settings file", "", .OpenSettings)
     act(mut l, query, "prompt theme (oh my posh)", "", .PromptTheme)
     act(mut l, query, "choose background image", "", .BgPick)
     if app.bg_path.len() > 0u64 { act(mut l, query, "remove background image", "", .BgClear) }
-    act(mut l, query, "code panel: ${if app.code_open { "open" } else { "closed" }}", "Ctrl+Shift+G", .CodePanel)
-    act(mut l, query, "sidebar: ${if app.side_on { "open" } else { "folded" }}", "Ctrl+Shift+B", .Sidebar)
-    act(mut l, query, "new shells: ${profile_name(app.profile)}", "Ctrl+Shift+S", .NextShell)
+    act(mut l, query, "background image opacity: more", "${app.bg_opacity}%", .BgOpacity(app.bg_opacity + 5u64))
+    act(mut l, query, "background image opacity: less", "${app.bg_opacity}%", .BgOpacity(if app.bg_opacity > 5u64 { app.bg_opacity - 5u64 } else { 0u64 }))
+    act(mut l, query, "code panel: ${if app.code_open { "open" } else { "closed" }}", shortcut_label(Cmd.CodePanel, "Ctrl+Shift+G", b), .CodePanel)
+    act(mut l, query, "sidebar: ${if app.side_on { "open" } else { "folded" }}", shortcut_label(Cmd.Sidebar, "Ctrl+Shift+B", b), .Sidebar)
+    act(mut l, query, "new shells: ${any_profile_name(app.profile, app.profiles)}", shortcut_label(Cmd.NextShell, "Ctrl+Shift+S", b), .NextShell)
     act(mut l, query, "tabs: ${if app.tabs_top { "on top" } else { "on the side" }}", "", .TabsTop)
     act(mut l, query, "cursor: ${if app.cursor == 1u64 { "bar" } else if app.cursor == 2u64 { "underline" } else { "block" }}", "", .Cursor)
-    act(mut l, query, "zoom in", "Ctrl+=", .ZoomIn)
-    act(mut l, query, "zoom out", "Ctrl+-", .ZoomOut)
-    act(mut l, query, "zoom reset", "Ctrl+0", .ZoomReset)
-    act(mut l, query, "animations: ${onoff(app.motion)}", "Ctrl+Shift+M", .Motion)
+    act(mut l, query, "zoom in", shortcut_label(Cmd.ZoomIn, "Ctrl+=", b), .ZoomIn)
+    act(mut l, query, "zoom out", shortcut_label(Cmd.ZoomOut, "Ctrl+-", b), .ZoomOut)
+    act(mut l, query, "zoom reset", shortcut_label(Cmd.ZoomReset, "Ctrl+0", b), .ZoomReset)
+    act(mut l, query, "animations: ${onoff(app.motion)}", shortcut_label(Cmd.ToggleMotion, "Ctrl+Shift+M", b), .Motion)
     act(mut l, query, "smooth scroll: ${onoff(app.smooth)}", "", .Smooth)
     act(mut l, query, "notifications: ${onoff(app.notify)}", "", .Notify)
+    act(mut l, query, "font ligatures: ${onoff(app.ligatures)}", "pref", .Ligatures)
+    act(mut l, query, "command-end notice: ${if app.cmd_notice_secs == 0u64 { "off" } else { "${app.cmd_notice_secs}s" }}", "", .CmdNoticeToggle)
     act(mut l, query, "panel opens itself: ${onoff(app.auto_panel)}", "", .PanelAuto)
     act(mut l, query, "fast fetch: ${onoff(app.fetch)}", "", .Fetch)
     act(mut l, query, "show limits and context: ${onoff((app.ui_flags & UI_LIMIT) != 0u64)}", "", .UiToggle(UI_LIMIT))
@@ -86,7 +96,7 @@ const PAL_MENU: u64 = 8u64
 
 /// The palette page. The rows around the chosen one show; the arrows, the wheel and the mouse move through them.
 fn palette_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
-    let p = palette(app.theme)
+    let p = cur_pal(app)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let open = entered(app.fx, 0u64)
     let page = v.style(ui.Style { opacity: open, bg: .Some(ink(p.bg)), color: .Some(ink(p.text)), font: mono, clip_children: true })
