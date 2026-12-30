@@ -167,9 +167,13 @@ fn draw(app: App, mut v: ui.View<Msg>) {
             v.rect("gap_left", ui.Box { w: ui.Sizing.Fill })
             if app.notice.len > 0u64 { cell(mut v, "notice", "! ${app.notice}", 290.0, warn) }
             v.rect("gap_right", ui.Box { w: ui.Sizing.Fill })
-            v.row("shell", ui.Box { w: ui.Sizing.Fixed { pt: 44.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: icon, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+            v.row("shell", ui.Box { w: ui.Sizing.Fixed { pt: 80.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: icon, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
                 v.on_click(.NextShell)
-                v.text("t", profile_icon(app.profile, app.face == ui.FACE_USER), icon)
+                if app.face == ui.FACE_USER {
+                    v.text("i", profile_icon(app.profile, true), icon)
+                    v.text("s", "|", button)
+                }
+                v.text("t", profile_name(app.profile), button)
             }
             cell(mut v, "activity", "${if app.busy { spinner(app.step) } else { " " }} [${app.meter.spark()}]", 144.0, bar)
             v.row("theme", ui.Box { w: ui.Sizing.Fixed { pt: 96.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: button, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>

@@ -88,7 +88,7 @@ Ctrl+Shift+T new tab, D split, W close pane, E next theme, M animations on or of
 
 ## shell.blood
 - `PROFILE_COUNT` 4. `profile_name(i) -> str`: pwsh, cmd, bash, wsl; index wraps; used by `draw`, `start_pane`, `run_command`.
-- `profile_icon(i, nerd) -> str`: codicon of the shell (PowerShell, cmd, bash, Linux) for the bar; the name without a Nerd Font; used by `draw`.
+- `profile_icon(i, nerd) -> str`: codicon of the shell (PowerShell, cmd, bash, Linux) for the bar; empty without a Nerd Font; the bar shows `icon|name`; used by `draw`.
 - `context_of(title) -> str`: program title for the header: `x.exe` becomes `x`, `cmd.exe - ` is removed, 80 characters; used by `flush`.
 - `first(text, max) -> str`: first `max` characters; used by `context_of`, `tab_title`.
 - `tab_title(context) -> str`: first 10 characters for the bar; used by `draw`, `flush`.
