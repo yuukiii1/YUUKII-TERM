@@ -35,6 +35,7 @@ struct App {
     win_h: f32,
     dirty: bool,
     notice: str,
+    meter: Meter,
     motion: bool,
     clicked: Option<Msg>,
     busy: bool,
@@ -57,6 +58,7 @@ struct App {
     line: str,
     five_hour: Option<u64>,
     week: Option<u64>,
+    context: Option<u64>,
 }
 
 fn ink(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
@@ -169,16 +171,68 @@ fn entry(app: App, mut v: ui.View<Msg>, i: u64, h: f32) {
     }
 }
 
-/// `5h  [#######...] 68%`, colored by how full it is.
-fn meter_row(app: App, mut v: ui.View<Msg>, key: str, label: str, percent: u64) {
+/// `5h ███████░░░ 68%`: full cells in `tone`, the rest hatched and faint.
+fn gauge(app: App, mut v: ui.View<Msg>, key: str, label: str, percent: u64, tone: u32) {
     let p = palette(app.theme)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let dim = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono })
-    let tone = v.style(ui.Style { color: .Some(ink(if percent >= 85u64 { p.removed } else if percent >= 60u64 { p.warning } else { p.added })), font: mono })
-    v.row(key, ui.Box { w: ui.Sizing.Fixed { pt: LIST_W }, h: ui.Sizing.Fixed { pt: 18.0 }, pad: ui.Insets.xy(10.0, 0.0), gap: 8.0 }) { mut v =>
+    let full = v.style(ui.Style { color: .Some(ink(tone)), font: mono })
+    let rest = v.style(ui.Style { color: .Some(ink(mix(p.surface, tone, 70u32))), font: mono })
+    let n = filled(percent)
+    let cw = app.metrics.cell_w / app.font_pt * 13.0
+    // Exact widths: without them the parts share the whole line.
+    let bar_w = 10.0 * cw + 1.0
+    let all_w = bar_w + cell_px(label, cw) - 20.0 + cell_px("${percent}%", cw) - 20.0 + 18.0
+    v.row(key, ui.Box { w: ui.Sizing.Fixed { pt: all_w }, h: ui.Sizing.Fixed { pt: 18.0 }, gap: 8.0 }) { mut v =>
         v.text("l", label, dim)
-        v.text("b", meter_bar(percent), tone)
+        v.row("b", ui.Box { w: ui.Sizing.Fixed { pt: bar_w }, h: ui.Sizing.Fixed { pt: 18.0 } }) { mut v =>
+            v.text("f", repeat("█", n), full)
+            v.text("e", repeat("░", 10u64 - n), rest)
+        }
         v.text("p", "${percent}%", dim)
+    }
+}
+
+/// The line below the active pane: context, 5 hour usage and the output graph.
+fn foot(app: App, mut v: ui.View<Msg>, w: f32) {
+    let p = palette(app.theme)
+    let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
+    let back = v.style(ui.Style { bg: .Some(ink(p.surface)), clip_children: true })
+    let dim = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono })
+    let graph = v.style(ui.Style { color: .Some(ink(p.accent)), font: mono })
+    v.row("foot", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: FOOT_H }, style: back, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0), gap: 24.0 }) { mut v =>
+        if app.context is .Some(n) { gauge(app, mut v, "ctx", "ctx", n, if n >= 85u64 { p.removed } else { p.added }) }
+        if app.five_hour is .Some(n) { gauge(app, mut v, "five", "5h", n, if n >= 85u64 { p.removed } else { p.warning }) }
+        v.row("out", ui.Box { h: ui.Sizing.Fixed { pt: 18.0 }, gap: 8.0 }) { mut v =>
+            v.text("l", "out", dim)
+            v.text("g", app.meter.spark(), graph)
+        }
+    }
+}
+
+/// One tab in the bar: `1:shop*` and its close mark. A long list shows shorter names.
+fn tab(app: App, mut v: ui.View<Msg>, i: u64, cw: f32) {
+    let p = palette(app.theme)
+    let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
+    let id = app.layout.id_at(i)
+    let on = i == app.layout.active
+    if find(app, id) is .Some(k) {
+        let n = app.layout.count()
+        let room: u64 = if n <= 4u64 { 12u64 } else if n <= 6u64 { 6u64 } else { 0u64 }
+        let name = first(folder_of(app.panes[k].cwd), room)
+        let text = "${i + 1u64}${if room > 0u64 { ":" } else { "" }}${name}${if on { "*" } else { "" }}"
+        let tone = if app.panes[k].waits { p.warning } else if on { p.text } else { p.muted }
+        let st = v.style(ui.Style { bg: .Some(ink(if on { p.bg } else { p.surface })), hover_bg: .Some(ink(p.bg)), color: .Some(ink(tone)), font: mono, animate: true })
+        let x = v.style(ui.Style { bg: .Some(ink(if on { p.bg } else { p.surface })), hover_bg: .Some(ink(p.removed)), color: .Some(ink(tone)), hover_color: .Some(ink(p.bg)), font: mono, animate: true })
+        let w = cell_px(text, cw) - 6.0
+        v.row("tab${id}:${text}", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: NAV_H }, style: st, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+            v.on_click(.Select(i))
+            v.text("t", text, st)
+        }
+        v.row("close${id}", ui.Box { w: ui.Sizing.Fixed { pt: 24.0 }, h: ui.Sizing.Fixed { pt: NAV_H }, style: x, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+            v.on_click(.Close(i))
+            v.text("x", "x", x)
+        }
     }
 }
 
@@ -277,11 +331,11 @@ fn themes(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
 }
 
 /// A header line and a terminal below it. `side` is the word on the right of the header.
-fn panel(app: App, mut v: ui.View<Msg>, key: str, title: str, side: str, tone: u32, state: ui.terminal.PaneState, w: f32, h: f32, focused: bool) {
+fn panel(app: App, mut v: ui.View<Msg>, key: str, title: str, title_tone: u32, meters: bool, side: str, tone: u32, state: ui.terminal.PaneState, w: f32, h: f32, focused: bool) {
     let p = palette(app.theme)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let edge = v.style(ui.Style { border: .Some(ink(if focused { p.accent } else { mix(p.surface, p.text, 9u32) })), border_w: 1.0, clip_children: true })
-    let head = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.text)), font: mono, clip_children: true })
+    let head = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(title_tone)), font: mono, clip_children: true })
     let right = v.style(ui.Style { color: .Some(ink(tone)), font: mono })
     v.col(key, ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: edge }) { mut v =>
         v.row("head", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: HEAD_H }, style: head, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0), gap: 8.0 }) { mut v =>
@@ -290,7 +344,14 @@ fn panel(app: App, mut v: ui.View<Msg>, key: str, title: str, side: str, tone: u
             }
             v.text("s", side, right)
         }
-        ui.terminal.view_pane(state, mut v)
+        if meters {
+            v.col("term", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h - HEAD_H - FOOT_H } }) { mut v =>
+                ui.terminal.view_pane(state, mut v)
+            }
+            foot(app, mut v, w)
+        } else {
+            ui.terminal.view_pane(state, mut v)
+        }
     }
 }
 
@@ -301,7 +362,6 @@ fn draw(app: App, mut v: ui.View<Msg>) {
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let page = v.style(ui.Style { bg: .Some(ink(p.bg)) })
     let bar = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.muted)), font: mono, transition: glide })
-    let white = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.text)), font: mono, transition: glide })
     let logo = v.style(ui.Style { bg: .Some(ink(p.accent)), color: .Some(ink(p.bg)), font: mono, transition: glide })
     let button = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.accent)), color: .Some(ink(p.text)), hover_color: .Some(ink(p.bg)), font: mono, animate: true, transition: glide })
     let quiet = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.accent)), color: .Some(ink(p.muted)), hover_color: .Some(ink(p.bg)), font: mono, animate: true, transition: glide })
@@ -318,12 +378,13 @@ fn draw(app: App, mut v: ui.View<Msg>) {
     v.col("root", ui.Box.fill().with_style(page)) { mut v =>
         v.row("nav", ui.Box { h: ui.Sizing.Fixed { pt: NAV_H }, style: bar, align: ui.Align.Center }) { mut v =>
             button_cell(mut v, "logo", "yuukii", cw, logo, .Sidebar)
-            cell(mut v, "folder", folder, cw, white)
-            if app.git.len > 0u64 { cell(mut v, "git", app.git, cw, bar) }
+            for i in 0u64..app.layout.count() { tab(app, mut v, i, cw) }
+            button_cell(mut v, "new", "[+]", cw, button, .NewPane)
             v.rect("gap_left", ui.Box { w: ui.Sizing.Fill })
             if app.notice.len > 0u64 { cell(mut v, "notice", app.notice, cw, warn) }
             v.rect("gap_right", ui.Box { w: ui.Sizing.Fill })
             if waits > 0u64 { button_cell(mut v, "waits", "! ${waits} ${if waits == 1u64 { "waits" } else { "wait" }} for you", cw, alert, .Waiting) }
+            if app.git.len > 0u64 && app.win_w >= 1000.0 { cell(mut v, "git", app.git, cw, bar) }
             button_cell(mut v, "shell", "${profile_icon(app.profile)} ${profile_name(app.profile)}", cw, button, .NextShell)
             button_cell(mut v, "theme", "<${p.name}>", cw, quiet, .Themes)
             cell(mut v, "clock", app.clock, cw, bar)
@@ -345,8 +406,11 @@ fn draw(app: App, mut v: ui.View<Msg>) {
                 }
                 v.rect("fill", ui.Box { h: ui.Sizing.Fill })
                 if app.side_on {
-                    if app.five_hour is .Some(n) { meter_row(app, mut v, "five", "5h  ", n) }
-                    if app.week is .Some(n) { meter_row(app, mut v, "week", "week", n) }
+                    if app.week is .Some(n) {
+                        v.row("meter", ui.Box { h: ui.Sizing.Fixed { pt: 18.0 }, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                            gauge(app, mut v, "week", "week", n, if n >= 85u64 { p.removed } else { p.added })
+                        }
+                    }
                     v.rect("foot", ui.Box { h: ui.Sizing.Fixed { pt: 8.0 } })
                 }
             }
@@ -354,11 +418,11 @@ fn draw(app: App, mut v: ui.View<Msg>) {
                 themes(app, mut v, app.win_w - list_w - GAP, w.h)
             } else if k is .Some(k) {
                 let (word, tone) = if app.panes[k].waits { ("! waits", p.warning) } else if std.text.starts_with(app.panes[k].status, "run") { ("${spinner(app.step)} run", p.added) } else { ("idle", p.muted) }
-                panel(app, mut v, "work", app.panes[k].context, word, tone, app.panes[k].state, w.w, w.h, true)
+                panel(app, mut v, "work", "${app.panes[k].icon} ${app.panes[k].context}", p.accent, true, word, tone, app.panes[k].state, w.w, w.h, true)
             }
             if code_w > 0.0 && app.menu != 5u64 {
                 let title = if app.file.len > 0u64 { app.file.clone() } else { "changes in ${folder}" }
-                panel(app, mut v, "changes", title, app.line, p.muted, app.code, code_w, w.h, false)
+                panel(app, mut v, "changes", title, p.text, false, app.line, p.muted, app.code, code_w, w.h, false)
             }
         }
     }
@@ -407,7 +471,7 @@ fn metrics_for(sh: ui.Window, face: u8, pt: f32, headless: bool) -> ui.terminal.
 pub const PROMPT: str = "function global:prompt { $$c = $$global:LASTEXITCODE; $$m = ''; if (git remote 2>$$null) { $$m = '@ ' }; $$h = Get-History -Count 1; $$Host.UI.RawUI.WindowTitle = if ($$h -and $$h.CommandLine -notlike 'function global:prompt*') { $$h.CommandLine } else { Split-Path -Leaf $$PWD.Path }; $$global:LASTEXITCODE = $$c; $$e = [char]27; $$e + ']9;9;' + $$PWD.Path + [char]7 + $$e + '[36m' + $$m + $$e + '[0m' + $$PWD.Path + '> ' }; Clear-Host"
 
 fn start_pane(app: App, id: u64, mut shells: Vec<ui.terminal.LocalSession>) -> Option<Pane> needs { pty.PtySys, std.os.Libc } {
-    let r = term_rect(work_rect(app.win_w, app.win_h, list_width(app.side_on), app.code_on))
+    let r = pane_rect(work_rect(app.win_w, app.win_h, list_width(app.side_on), app.code_on))
     let size = app.metrics.grid_for(r.w, r.h)
     match move spawn_profile(app.profile, size) {
         .Some(session) => {
@@ -437,7 +501,7 @@ fn start_pane(app: App, id: u64, mut shells: Vec<ui.terminal.LocalSession>) -> O
 
 /// Gives each pane the work area, so that a switch does not move its text, and the focus flag to the active one.
 fn relayout(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, now: u64, mut actions: Vec<ui.terminal.PaneAction>, mut sh: ui.Window) needs { ui.WindowHost, pty.PtySys, std.os.Libc } {
-    let r = term_rect(work_rect(app.win_w, app.win_h, list_width(app.side_on), app.code_on))
+    let r = pane_rect(work_rect(app.win_w, app.win_h, list_width(app.side_on), app.code_on))
     for k in 0u64..app.panes.len() {
         app.panes[k].state.handle_input(.Resize { width_pt: r.w, height_pt: r.h }, now, mut actions)
         app.panes[k].state.handle_input(.Focus(app.panes[k].id == app.layout.focused()), now, mut actions)
@@ -612,12 +676,13 @@ fn triple(rgb: u32) -> str { "${(rgb >> 16u32) & 0xFFu32};${(rgb >> 8u32) & 0xFF
 /// Takes the report of `diff_script` into the bar, the code header, the meters and the note of pane `id`.
 fn report(mut app: App, text: str, id: u64) {
     let f = fields(text)
-    if f.len() != 9u64 { return }
+    if f.len() != 10u64 { return }
     app.git = if f[0u64].len() > 0u64 { "${f[0u64]} +${f[1u64]} -${f[2u64]}" } else { "" }
     app.file = f[3u64].clone()
     app.line = if f[3u64].len() > 0u64 && f[4u64] != "0" { "line ${f[4u64]}" } else { "" }
     app.five_hour = percent_of(f[7u64])
     app.week = percent_of(f[8u64])
+    app.context = percent_of(f[9u64])
     if find(app, id) is .Some(k) {
         app.panes[k].change = if f[3u64].len() > 0u64 { "${folder_of(f[3u64])}  +${f[5u64]} -${f[6u64]}" } else { "" }
     }
@@ -659,6 +724,7 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             if shells[k].try_wait() is .Some(_) && rx.len() == 0u64 { ended.push(app.panes[k].id) }
             if rx.len() > 0u64 {
                 got = true
+                app.meter.add(rx.len())
                 last_output = now
                 last_data = now
                 if now - app.panes[k].last_ns >= QUIET_NS { app.panes[k].run_since = now }
@@ -723,7 +789,7 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                 ptr_x = ev.a.to_f32() / 16.0
                 ptr_y = ev.b.to_f32() / 16.0
             }
-            let r = term_rect(work_rect(app.win_w, app.win_h, list_width(app.side_on), app.code_on))
+            let r = pane_rect(work_rect(app.win_w, app.win_h, list_width(app.side_on), app.code_on))
             // The theme grid covers the terminal, so its clicks are not for the shell.
             let inside = app.menu != 5u64 && ptr_x >= r.x && ptr_x < r.x + r.w && ptr_y >= r.y
             // The bar, list and menu get their clicks. They also get each pointer move, so that hover colors follow.
@@ -880,11 +946,14 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             app.step = step
             app.dirty = true
         }
+        if app.meter.roll(after) { app.dirty = true }
         if after - clock_at > 1_000_000_000u64 {
             clock_at = after
             let now_text = clock_text()
             if now_text != app.clock {
                 app.clock = now_text
+                // The usage numbers change while nothing else does: read them again each minute.
+                app.code_stale = true
                 app.dirty = true
             }
         }
@@ -928,6 +997,7 @@ fn run(shot: Option<str>, demo: bool, theme: u64) -> u8 needs { ui.WindowHost, p
         win_h: WIN_H,
         dirty: true,
         notice: "",
+        meter: Meter.new(std.sys.Clock.now()),
         motion: true,
         clicked: .None,
         busy: false,
@@ -948,6 +1018,7 @@ fn run(shot: Option<str>, demo: bool, theme: u64) -> u8 needs { ui.WindowHost, p
         line: "",
         five_hour: .None,
         week: .None,
+        context: .None,
     }
     app.code = code_view(app, 24u64, 40u64)
     let shells: Vec<ui.terminal.LocalSession> = Vec.new<ui.terminal.LocalSession>()

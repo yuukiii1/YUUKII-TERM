@@ -12,6 +12,7 @@ State on 2026-12-30. "Done" means built. "Tested" says if it was checked in a re
 | Themes, switch at run time | both | done (40 themes, grid picker) | yes |
 | Sidebar that folds to a rail | cmux, Tabby | done | yes |
 | Mockup B layout: branch in the bar, changed file with line numbers, 5h and week usage meters | design B | done | yes |
+| Tabs in the bar, and a meter line with context, 5h usage and output graph | user pictures | done | yes |
 | Theme files, custom colors, background opacity | both | next | |
 | Shell profiles: PowerShell, cmd, Git Bash, WSL | Tabby | done | WSL not tested |
 | Custom shell profiles from a file | Tabby | next | |

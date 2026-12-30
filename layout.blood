@@ -7,6 +7,8 @@ pub const HEAD_H: f32 = 20.0
 pub const LIST_W: f32 = 252.0
 /// The folded sidebar: a rail of numbers and icons.
 pub const RAIL_W: f32 = 48.0
+/// The meter line below the active pane.
+pub const FOOT_H: f32 = 20.0
 pub const GAP: f32 = 0.0
 /// A narrower window has no room for the code panel.
 pub const CODE_MIN_WIN: f32 = 900.0
@@ -84,6 +86,12 @@ fn cell_px(text: str, cw: f32) -> f32 {
 
 /// The part below a header, where the terminal is.
 fn term_rect(r: Rect) -> Rect { Rect { x: r.x, y: r.y + HEAD_H, w: r.w, h: r.h - HEAD_H } }
+
+/// The terminal of the active pane: below its header and above the meter line.
+fn pane_rect(r: Rect) -> Rect {
+    let t = term_rect(r)
+    Rect { x: t.x, y: t.y, w: t.w, h: t.h - FOOT_H }
+}
 
 /// Height of one list entry: three lines, or less when many panes must fit.
 fn item_height(count: u64, list_h: f32) -> f32 {

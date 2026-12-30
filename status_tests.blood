@@ -13,7 +13,7 @@ test "the state line says waits, run or idle" {
 }
 
 test "the usage meter and the age are short" {
-    assert meter_bar(68u64) == "[#######...]" && meter_bar(0u64) == "[..........]" && meter_bar(100u64) == "[##########]"
+    assert filled(68u64) == 7u64 && filled(0u64) == 0u64 && filled(250u64) == 10u64 && repeat("░", 3u64) == "░░░"
     assert ago(45_000_000_000u64) == "40s" && ago(200_000_000_000u64) == "3m"
 }
 
@@ -21,4 +21,20 @@ test "the code panel report splits into its fields" {
     let f = fields("main|2|1||0")
     assert f.len() == 5u64 && f[0u64] == "main" && f[3u64] == "" && f[4u64] == "0"
     assert percent_of("31") == .Some(31u64) && percent_of("") == .None
+}
+
+test "the graph is flat when quiet and highest for the busiest bucket" {
+    let m = Meter.new(0u64)
+    assert m.spark() == "▁▁▁▁▁▁▁▁▁▁▁▁"
+    m.add(8000u64)
+    assert m.spark() == "▁▁▁▁▁▁▁▁▁▁▁█"
+}
+
+test "the meter moves only after its period and reports when the picture changes" {
+    let m = Meter.new(0u64)
+    assert !m.roll(BUCKET_NS * 3u64)
+    m.add(8000u64)
+    assert !m.roll(BUCKET_NS * 3u64 + 1u64)
+    assert m.roll(BUCKET_NS * 4u64)
+    assert m.spark() == "▁▁▁▁▁▁▁▁▁▁█▁"
 }
