@@ -1,0 +1,73 @@
+# Makes yuukii-0.1.0-installer-win64.exe, yuukii-0.1.0-win64.zip, yuukii-0.1.0-macos.dmg, and yuukii-0.1.0-macos.pkg.
+# Start it by hand: Actions > Build installers > Run workflow.
+
+name: Build installers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood compiler
+        shell: powershell
+        run: |
+          irm https://blood-lang.org/install.ps1 | iex
+          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Check and test Yuukii
+        shell: powershell
+        run: |
+          blood --version
+          blood pkg update
+          blood check
+          blood test
+      - name: Build release zip and custom Win32 installer
+        shell: powershell
+        run: |
+          python release.py
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\windows-custom\build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yuukii-windows-installers
+          path: |
+            dist/*-installer-win64.exe
+            dist/*-win64.zip
+          if-no-files-found: error
+
+  macos:
+    needs: windows
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood compiler
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Update lockfile for installed Blood toolchain
+        run: |
+          blood --version
+          blood pkg update
+      - name: Build macOS app, .dmg, and .pkg
+        run: |
+          chmod +x macos-build-kit/*.sh installer/macos/*.sh
+          bash macos-build-kit/build-macos.sh
+          VERSION="$(grep -oE 'version: "[^"]+"' package.blood | head -n1 | cut -d'"' -f2)"
+          mkdir -p dist/macos
+          hdiutil attach "dist/yuukii-${VERSION}-macos.dmg" -mountpoint /tmp/yk-mnt -nobrowse -quiet
+          cp -R /tmp/yk-mnt/yuukii.app dist/macos/yuukii.app
+          hdiutil detach /tmp/yk-mnt -quiet
+          bash installer/macos/build_pkg.sh dist/macos/yuukii.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yuukii-macos-installers
+          path: |
+            dist/*-macos.dmg
+            dist/*-macos.pkg
+          if-no-files-found: error
