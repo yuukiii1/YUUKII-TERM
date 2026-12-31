@@ -455,14 +455,14 @@ fn tear_off(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, n: u64, mut
             return true
         }
     }
-    if busy(app, k) {
-        app.notice = if docked { "docked into other window. this shell stays: it still runs a program" } else { "new window opened. this shell stays: it still runs a program" }
-    } else if app.layout.count() > 1u64 {
-        return close_pane(mut app, mut shells, id, mut sh)
+    if app.layout.count() > 1u64 {
+        let ok = close_pane(mut app, mut shells, id, mut sh)
+        if !docked { app.notice = "moved tab to new window" }
+        return ok
     } else if docked {
-        // Re-docked the last idle tab of this window into another Yuukii window: close this empty window.
         return false
     }
+    app.notice = "only one tab open"
     true
 }
 
