@@ -1,7 +1,7 @@
 namespace yuukii
 
 @derive(Copy, Eq, Show)
-enum Cmd { NewTab, Split, Close, NextTab, FocusLeft, FocusRight, NextTheme, ToggleMotion, NextShell, ZoomIn, ZoomOut, ZoomReset, GoTab(u64), Menu, CodePanel, Sidebar, Worktree, Edge(u64), Limits, Paste, Undo, Palette, DropDown, Detach, ZoomPane, Inspector, PrevPrompt, NextPrompt, Leader }
+enum Cmd { NewTab, Split, Close, NextTab, FocusLeft, FocusRight, NextTheme, ToggleMotion, NextShell, ZoomIn, ZoomOut, ZoomReset, GoTab(u64), Menu, CodePanel, Sidebar, Worktree, Edge(u64), Limits, Paste, Undo, Palette, DropDown, Detach, ZoomPane, Inspector, PrevPrompt, NextPrompt, Leader, Broadcast }
 
 /// A custom shortcut binding loaded from `settings.json`.
 @derive(Copy, Eq)
@@ -36,6 +36,7 @@ fn cmd_name(cmd: Cmd) -> str {
         .PrevPrompt => "prev_prompt",
         .NextPrompt => "next_prompt",
         .Leader => "leader",
+        .Broadcast => "broadcast",
         _ => "",
     }
 }
@@ -70,6 +71,7 @@ fn cmd_from_name(name: str) -> Option<Cmd> {
         "prev_prompt" => .Some(Cmd.PrevPrompt),
         "next_prompt" => .Some(Cmd.NextPrompt),
         "leader" => .Some(Cmd.Leader),
+        "broadcast" => .Some(Cmd.Broadcast),
         _ => .None,
     }
 }
@@ -208,6 +210,7 @@ fn chord_cmd(code: i32) -> Option<Cmd> {
         112i32 => .Some(Cmd.Palette),
         91i32 => .Some(Cmd.PrevPrompt),
         93i32 => .Some(Cmd.NextPrompt),
+        121i32 => .Some(Cmd.Broadcast),
         _ => .None,
     }
 }
@@ -277,6 +280,7 @@ fn command_for(code: i32, mods: vt.KeyMods) -> Option<Cmd> {
         101i32 => .Some(Cmd.NextTheme),
         109i32 => .Some(Cmd.ToggleMotion),
         105i32 => .Some(Cmd.Inspector),
+        121i32 => .Some(Cmd.Broadcast),
         _ => .None,
     }
 }

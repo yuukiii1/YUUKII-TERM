@@ -1,15 +1,15 @@
 namespace yuukii
 
-pub const PROFILE_COUNT: u64 = 4u64
+pub const PROFILE_COUNT: u64 = 5u64
 
 /// The shell profiles, in the order that `Ctrl+Shift+S` cycles them.
 fn profile_name(i: u64) -> str {
-    match i % PROFILE_COUNT { 0u64 => "pwsh", 1u64 => "cmd", 2u64 => "bash", _ => "wsl" }
+    match i % PROFILE_COUNT { 0u64 => "pwsh", 1u64 => "cmd", 2u64 => "bash", 3u64 => "wsl", _ => "nu" }
 }
 
-/// The mark of profile `i`, from the icon table: terminal, command, shell, linux.
+/// The mark of profile `i`, from the icon table: terminal, command, shell, linux, nushell.
 fn profile_icon(i: u64) -> str {
-    match i % PROFILE_COUNT { 0u64 => "⌘", 1u64 => "⌨", 2u64 => "⌥", _ => "♟" }
+    match i % PROFILE_COUNT { 0u64 => "⌘", 1u64 => "⌨", 2u64 => "⌥", 3u64 => "♟", _ => "◇" }
 }
 
 /// What a pane is doing, from the title its program set. A program path becomes its name;
@@ -209,11 +209,12 @@ fn spawn_profile(i: u64, fetch: u64, dir: str, size: vt.GridSize) -> Option<ui.t
             } catch {
                 std.sys.IoError { .. } => .Some(ui.terminal.LocalSession.spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NoExit", "-Command", start], dir, size)?),
             },
-            // cmd opens instantly without spawning an extra PowerShell process.
-            1u64 => .Some(ui.terminal.LocalSession.spawn("cmd.exe", [], dir, size)?),
-            // shortcut: fixed Git for Windows path. Read the registry when someone installs it elsewhere.
+            // cmd opens fast and gets Yuukii's ls.cmd / lsi.cmd navigator on PATH.
+            1u64 => .Some(ui.terminal.LocalSession.spawn("cmd.exe", ["/k", "set PATH=%APPDATA%\\yuukii;%PATH%"], dir, size)?),
+            // shortcut: fixed Git for Windows path. start_pane sources nav.sh for interactive ls/lsi.
             2u64 => .Some(ui.terminal.LocalSession.spawn("C:\\Program Files\\Git\\bin\\bash.exe", ["--login", "-i"], dir, size)?),
-            _ => .Some(ui.terminal.LocalSession.spawn("wsl.exe", [], dir, size)?),
+            3u64 => .Some(ui.terminal.LocalSession.spawn("wsl.exe", [], dir, size)?),
+            _ => .Some(ui.terminal.LocalSession.spawn("nu.exe", [], dir, size)?),
         }
     } catch {
         std.sys.IoError { .. } => .None,

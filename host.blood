@@ -294,6 +294,12 @@ fn load(mut app: App, keep_theme: bool, sh: ui.Window) needs { Native, ui.Window
         std.sys.write_text("${app.home}\\fetch.ps1", FETCH_PS1)?
         std.sys.write_text("${app.home}\\posh.ps1", POSH_PS1)?
         std.sys.write_text("${app.home}\\nav.ps1", NAV_PS1)?
+        std.sys.write_text("${app.home}\\nav.sh", NAV_SH)?
+        std.sys.write_text("${app.home}\\lsi.cmd", NAV_CMD)?
+        std.sys.write_text("${app.home}\\ls.cmd", NAV_CMD_LS)?
+        if !there("${app.home}\\snippets.json") {
+            std.sys.write_text("${app.home}\\snippets.json", SAMPLE_SNIPPETS)?
+        }
         // A status line of the user's own stays: these settings would take its place.
         // `home` is `%APPDATA%\\yuukii`: three folders up is the user folder.
         let mine = try {
@@ -308,6 +314,8 @@ fn load(mut app: App, keep_theme: bool, sh: ui.Window) needs { Native, ui.Window
     }
     load_extra_themes(mut app)
     load_custom_profiles(mut app)
+    load_snippets(mut app)
+    load_ssh_hosts(mut app)
     // A `settings.txt` and a `posh.txt` of an older build are read once, until the JSON file holds them.
     let text = saved_text("${app.home}\\settings.json")
     app.settings_err = validate_settings_json(text)
@@ -385,6 +393,8 @@ fn reload(mut app: App, sh: ui.Window) -> bool needs { Native, ui.WindowHost, st
     }
     load_extra_themes(mut app)
     load_custom_profiles(mut app)
+    load_snippets(mut app)
+    load_ssh_hosts(mut app)
     let auto = app.auto_panel
     let s = read_settings(text, current_settings(app))
     apply_settings(mut app, s, sh)
@@ -493,6 +503,31 @@ fn reload_user_shader(mut app: App, sh: ui.Window) needs { Native, ui.WindowHost
         app.notice = "reloaded built-in shaders (put custom.hlsl in shaders folder to override)"
     }
     app.dirty = true
+}
+
+/// Loads reusable command snippets from `%APPDATA%\yuukii\snippets.json`.
+fn load_snippets(mut app: App) needs { std.sys.Fs } {
+    if app.home.len() == 0u64 { return }
+    app.snippets = parse_snippets(saved_text("${app.home}\\snippets.json"))
+}
+
+/// Auto-loads SSH host aliases from `~/.ssh/config` into `app.ssh_hosts`.
+fn load_ssh_hosts(mut app: App) needs { std.sys.Fs } {
+    if app.user_home.len() == 0u64 { return }
+    app.ssh_hosts = parse_ssh_config(saved_text("${app.user_home}\\.ssh\\config"))
+}
+
+/// Opens `%APPDATA%\yuukii\snippets.json`, creating a sample file if missing.
+fn open_snippets_file(mut app: App) needs { Native, std.sys.Fs } {
+    if app.home.len() == 0u64 { return }
+    let path = "${app.home}\\snippets.json"
+    try {
+        std.sys.Fs.make_dir_all(app.home)?
+        if !there(path) { std.sys.write_text(path, SAMPLE_SNIPPETS)? }
+    } catch { std.sys.IoError { .. } => {} }
+    if Native.yk_open_path(std.bytes.of_str(path).view_of()) == 0u32 {
+        app.notice = "could not open snippets.json"
+    }
 }
 
 /// Opens `%APPDATA%\yuukii\profiles.json`, creating a sample file if missing.

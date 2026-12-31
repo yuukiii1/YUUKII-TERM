@@ -3,9 +3,11 @@ namespace yuukii
 /// Interactive arrow-key folder navigator written to `%APPDATA%\yuukii\nav.ps1`.
 /// Runs when you type `ls` (with no arguments) or `lsi`.
 pub const NAV_PS1: str = r#"function global:Invoke-YkNav {
+    param([string]$OutDir = '')
     $e = [char]27
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
     $idx = 0
+    $runPath = $null
     Write-Host -NoNewline "$e[?1049h$e[?25l"
     try {
         while ($true) {
@@ -32,7 +34,7 @@ pub const NAV_PS1: str = r#"function global:Invoke-YkNav {
             $top = [Math]::Max(0, [Math]::Min($idx - [int]($h / 2), $items.Count - $h))
             $lines = [Collections.Generic.List[string]]::new()
             $lines.Add("$e[1;36m$here$e[0m")
-            $lines.Add("$e[90m↑/↓ move  Enter/→ open  Shift+Enter select  ←/BS up  q/Esc done$e[0m")
+            $lines.Add("$e[90m↑/↓ move  Enter/→ open  Shift+Enter select/run  ←/BS up  q/Esc done$e[0m")
             $lines.Add('')
             $end = [Math]::Min($top + $h, $items.Count)
             for ($i = $top; $i -lt $end; $i++) {
@@ -69,7 +71,10 @@ pub const NAV_PS1: str = r#"function global:Invoke-YkNav {
                         Set-Location -LiteralPath $items[$idx].Path
                         $idx = 0
                         if ($k.Modifiers -band [ConsoleModifiers]::Shift) { $done = $true }
-                    } else { $done = $true }
+                    } else {
+                        if ($k.Modifiers -band [ConsoleModifiers]::Shift) { $runPath = $items[$idx].Path }
+                        $done = $true
+                    }
                 }
                 default {
                     if ($k.KeyChar -eq 'j') { $idx = [Math]::Min($items.Count - 1, $idx + 1) }
@@ -87,8 +92,240 @@ pub const NAV_PS1: str = r#"function global:Invoke-YkNav {
     } finally {
         Write-Host -NoNewline "$e[?25h$e[?1049l"
     }
+    if ($OutDir) {
+        try { Set-Content -LiteralPath $OutDir -Value (Get-Location).Path -Encoding ASCII -NoNewline } catch {}
+    }
+    if ($runPath) {
+        $ext = [IO.Path]::GetExtension($runPath).ToLowerInvariant()
+        switch ($ext) {
+            '.txt' {
+                $bel = [char]7
+                Write-Host -NoNewline "$e]0;ykopen:$runPath$bel"
+            }
+            '.ps1' { & $runPath }
+            '.bat' { cmd /c "`"$runPath`"" }
+            '.cmd' { cmd /c "`"$runPath`"" }
+            '.exe' { & $runPath }
+            '.com' { & $runPath }
+            '.msi' { Start-Process -FilePath $runPath }
+            '.msc' { Start-Process -FilePath $runPath }
+            '.py'  { python $runPath }
+            '.js'  { node $runPath }
+            '.ts'  { if (Get-Command tsx -ErrorAction SilentlyContinue) { tsx $runPath } elseif (Get-Command node -ErrorAction SilentlyContinue) { node $runPath } else { Invoke-Item -LiteralPath $runPath } }
+            '.sh'  { bash $runPath }
+            '.go'  { go run $runPath }
+            '.rb'  { ruby $runPath }
+            '.lua' { lua $runPath }
+            default {
+                try { Invoke-Item -LiteralPath $runPath -ErrorAction Stop }
+                catch { Start-Process -FilePath $runPath }
+            }
+        }
+        return
+    }
     Get-ChildItem -LiteralPath (Get-Location).Path -Force -ErrorAction SilentlyContinue | Format-Wide -AutoSize
 }"#
+
+/// POSIX/Bash/WSL interactive arrow-key folder navigator written to `%APPDATA%\yuukii\nav.sh`.
+/// Passes arguments straight through to `command ls "$@"`, and runs on bare `ls` or `lsi`.
+pub const NAV_SH: str = r#"lsi() {
+  local idx=0 key rest here sel ext bel
+  bel="$(printf '\007')"
+  printf '\033[?1049h\033[?25l'
+  trap 'printf "\033[?25h\033[?1049l"' RETURN
+  while true; do
+    here="$PWD"
+    local -a names=() paths=() isdir=()
+    if [ "$here" != "/" ]; then
+      names+=(".."); paths+=("$(dirname "$here")"); isdir+=(1)
+    fi
+    local p b
+    for p in "$here"/*; do
+      [ -e "$p" ] || continue
+      [ -d "$p" ] || continue
+      b="$(basename "$p")"
+      names+=("$b/"); paths+=("$p"); isdir+=(1)
+    done
+    for p in "$here"/*; do
+      [ -e "$p" ] || continue
+      [ -d "$p" ] && continue
+      b="$(basename "$p")"
+      names+=("$b"); paths+=("$p"); isdir+=(0)
+    done
+    local n="${#names[@]}"
+    [ "$n" -eq 0 ] && break
+    [ "$idx" -ge "$n" ] && idx=$((n - 1))
+    [ "$idx" -lt 0 ] && idx=0
+    local h=$(( ${LINES:-24} - 4 ))
+    [ "$h" -lt 5 ] && h=5
+    local top=$(( idx - h / 2 ))
+    [ "$top" -lt 0 ] && top=0
+    local end=$(( top + h ))
+    [ "$end" -gt "$n" ] && end=$n
+    printf '\033[H\033[2J\033[1;36m%s\033[0m\r\n\033[90m↑/↓ move  Enter/→ open  Shift+Enter/r run  ←/BS up  q/Esc done\033[0m\r\n\r\n' "$here"
+    local i
+    for ((i=top; i<end; i++)); do
+      if [ "$i" -eq "$idx" ]; then
+        printf '\033[7m▸ %s\033[0m\r\n' "${names[$i]}"
+      elif [ "${isdir[$i]}" -eq 1 ]; then
+        printf '\033[94m  %s\033[0m\r\n' "${names[$i]}"
+      else
+        printf '  %s\r\n' "${names[$i]}"
+      fi
+    done
+    IFS= read -rsn1 key || break
+    if [ "$key" = $'\033' ]; then
+      IFS= read -rsn2 -t 0.05 rest || true
+      case "$rest" in
+        '[A') [ "$idx" -gt 0 ] && idx=$((idx - 1)) ;;
+        '[B') [ "$idx" -lt $((n - 1)) ] && idx=$((idx + 1)) ;;
+        '[C') [ "${isdir[$idx]}" -eq 1 ] && cd -- "${paths[$idx]}" && idx=0 ;;
+        '[D') [ "$here" != "/" ] && cd -- "$(dirname "$here")" && idx=0 ;;
+        '') break ;;
+      esac
+    elif [ "$key" = "q" ] || [ "$key" = "Q" ]; then
+      break
+    elif [ "$key" = "k" ]; then
+      [ "$idx" -gt 0 ] && idx=$((idx - 1))
+    elif [ "$key" = "j" ]; then
+      [ "$idx" -lt $((n - 1)) ] && idx=$((idx + 1))
+    elif [ "$key" = $'\177' ] || [ "$key" = $'\010' ]; then
+      [ "$here" != "/" ] && cd -- "$(dirname "$here")" && idx=0
+    elif [ -z "$key" ] || [ "$key" = "r" ]; then
+      sel="${paths[$idx]}"
+      if [ "${isdir[$idx]}" -eq 1 ]; then
+        cd -- "$sel" && idx=0
+        [ "$key" = "r" ] && break
+      else
+        printf '\033[?25h\033[?1049l'
+        trap - RETURN
+        ext="${sel##*.}"
+        case "${ext,,}" in
+          txt)
+            if command -v wslpath >/dev/null 2>&1; then
+              printf '\033]0;ykopen:%s%s' "$(wslpath -w "$sel")" "$bel"
+            else
+              printf '\033]0;ykopen:%s%s' "$sel" "$bel"
+            fi
+            ;;
+          sh) bash "$sel" ;;
+          py) python3 "$sel" 2>/dev/null || python "$sel" ;;
+          js) node "$sel" ;;
+          *)
+            if [ -x "$sel" ]; then "$sel"
+            elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$sel" >/dev/null 2>&1 &
+            elif command -v start >/dev/null 2>&1; then start "" "$sel"
+            else cat "$sel"
+            fi
+            ;;
+        esac
+        return 0
+      fi
+    fi
+  done
+  printf '\033[?25h\033[?1049l'
+  trap - RETURN
+  command ls -la
+}
+ls() {
+  if [ "$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then lsi; else command ls "$@"; fi
+}
+"#
+
+/// cmd.exe launcher written to `%APPDATA%\yuukii\lsi.cmd` (and `ls.cmd` when called with no args).
+pub const NAV_CMD: str = "@echo off\r\nset \"YKDIR=%TEMP%\\yk-nav-%RANDOM%.txt\"\r\nwhere pwsh >nul 2>&1 && (pwsh -NoProfile -ExecutionPolicy Bypass -Command \". '%APPDATA%\\yuukii\\nav.ps1'; Invoke-YkNav -OutDir '%YKDIR%'\") || (powershell -NoProfile -ExecutionPolicy Bypass -Command \". '%APPDATA%\\yuukii\\nav.ps1'; Invoke-YkNav -OutDir '%YKDIR%'\")\r\nif exist \"%YKDIR%\" (for /f \"usebackq delims=\" %%D in (\"%YKDIR%\") do cd /d \"%%D\" & del /q \"%YKDIR%\" >nul 2>&1)\r\n"
+
+pub const NAV_CMD_LS: str = "@echo off\r\nif \"%~1\"==\"\" (call \"%APPDATA%\\yuukii\\lsi.cmd\") else (dir %*)\r\n"
+
+/// A reusable command snippet loaded from `%APPDATA%\yuukii\snippets.json`.
+pub struct Snippet { name: str, cmd: str }
+
+pub const SAMPLE_SNIPPETS: str = "{\n  \"name\": \"git status short\",\n  \"cmd\": \"git status -sb\"\n}\n{\n  \"name\": \"git log graph\",\n  \"cmd\": \"git log --oneline -n 15 --graph\"\n}\n{\n  \"name\": \"open current folder\",\n  \"cmd\": \"explorer \\\"{dir}\\\"\"\n}\n{\n  \"name\": \"show branch\",\n  \"cmd\": \"echo {branch} @ {dir}\"\n}\n"
+
+fn parse_snippets(text: str) -> Vec<Snippet> {
+    let out: Vec<Snippet> = Vec.new<Snippet>()
+    let name = ""
+    let cmd = ""
+    let in_obj = false
+    for raw in split(text, '\n') {
+        let line = plain_line(raw)
+        if line.len() == 0u64 { continue }
+        if !in_obj && !std.text.starts_with(line, "{") && !std.text.starts_with(line, "\"") && std.text.contains(line, "|") {
+            let f = split(line, '|')
+            if f.len() >= 2u64 && f[0u64].len() > 0u64 && f[1u64].len() > 0u64 && out.len() < 64u64 {
+                out.push(Snippet { name: f[0u64].clone(), cmd: f[1u64].clone() })
+            }
+            continue
+        }
+        if std.text.contains(line, "{") {
+            in_obj = true
+            name = ""
+            cmd = ""
+        }
+        let pair = split(flat_line(line), '=')
+        if pair.len() >= 2u64 {
+            let k = pair[0u64]
+            let v = pair[1u64].clone()
+            for i in 2u64..pair.len() { v = "${v}=${pair[i]}" }
+            if k == "name" { name = v }
+            else if k == "cmd" { cmd = v }
+        }
+        if std.text.contains(line, "}") && in_obj {
+            in_obj = false
+            if name.len() > 0u64 && cmd.len() > 0u64 && out.len() < 64u64 {
+                out.push(Snippet { name: name.clone(), cmd: cmd.clone() })
+            }
+        }
+    }
+    out
+}
+
+/// Replaces `{dir}`, `{branch}`, and `{file}` placeholders in a snippet command.
+fn expand_snippet(cmd: str, dir: str, branch: str, file: str) -> str {
+    let out = cmd.clone()
+    out = std.text.replace(out, "{dir}", dir)
+    out = std.text.replace(out, "{branch}", branch)
+    out = std.text.replace(out, "{file}", file)
+    out
+}
+
+/// Parses `Host <alias>` entries from `~/.ssh/config`, skipping `*` and `?` wildcards.
+fn parse_ssh_config(text: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    for raw in split(text, '\n') {
+        let line = std.text.trim(raw)
+        if line.len() < 5u64 || std.text.starts_with(line, "#") { continue }
+        let low = std.text.lower(line)
+        if !std.text.starts_with(low, "host ") && !std.text.starts_with(low, "host\t") { continue }
+        let rest = std.text.trim(line[4u64..line.len()])
+        for tok in split(rest, ' ') {
+            let h = std.text.trim(tok)
+            if h.len() == 0u64 || std.text.contains(h, "*") || std.text.contains(h, "?") || std.text.starts_with(h, "!") { continue }
+            let dup = false
+            for e in out { if e == h { dup = true } }
+            if !dup && out.len() < 32u64 { out.push(h) }
+        }
+    }
+    out
+}
+
+/// ClickFix / social-engineering suspicious paste check (encoded PowerShell, remote pipe-to-shell, mshta/certutil).
+fn is_suspicious_paste(text: str) -> bool {
+    let s = std.text.lower(text)
+    (std.text.contains(s, "powershell") && (std.text.contains(s, " -enc ") || std.text.contains(s, "-encodedcommand")))
+        || std.text.contains(s, "iex(")
+        || std.text.contains(s, "invoke-expression")
+        || std.text.contains(s, "mshta ")
+        || std.text.contains(s, "certutil -urlcache")
+        || (std.text.contains(s, "curl ") && (std.text.contains(s, "| sh") || std.text.contains(s, "|sh") || std.text.contains(s, "| bash")))
+        || (std.text.contains(s, "wget ") && (std.text.contains(s, "| sh") || std.text.contains(s, "| bash")))
+}
+
+/// Local backup vault script: zips Yuukii config, snippets, profiles, tabs, and themes to Desktop/yuukii-backup.zip.
+pub const VAULT_EXPORT_PS1: str = r#"$src = Join-Path $env:APPDATA 'yuukii'; $dst = Join-Path ([Environment]::GetFolderPath('Desktop')) 'yuukii-backup.zip'; $tmp = Join-Path $env:TEMP ('yk-vault-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force -Path $tmp | Out-Null; foreach ($f in 'settings.json','profiles.json','snippets.json','tabs.txt') { $p = Join-Path $src $f; if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $tmp -Force } }; $td = Join-Path $src 'themes'; if (Test-Path -LiteralPath $td) { Copy-Item -LiteralPath $td -Destination (Join-Path $tmp 'themes') -Recurse -Force }; if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Force }; Compress-Archive -Path (Join-Path $tmp '*') -DestinationPath $dst -Force; Remove-Item -LiteralPath $tmp -Recurse -Force; Set-Content -LiteralPath (Join-Path $src 'update-status.txt') -Value 'saved backup vault to Desktop\yuukii-backup.zip' -Encoding UTF8"#
+
+/// Restores Desktop/yuukii-backup.zip back into %APPDATA%\yuukii.
+pub const VAULT_IMPORT_PS1: str = r#"$src = Join-Path ([Environment]::GetFolderPath('Desktop')) 'yuukii-backup.zip'; $dst = Join-Path $env:APPDATA 'yuukii'; if (Test-Path -LiteralPath $src) { Expand-Archive -LiteralPath $src -DestinationPath $dst -Force; Set-Content -LiteralPath (Join-Path $dst 'update-status.txt') -Value 'restored backup vault from Desktop\yuukii-backup.zip' -Encoding UTF8 } else { Set-Content -LiteralPath (Join-Path $dst 'update-status.txt') -Value 'Desktop\yuukii-backup.zip not found' -Encoding UTF8 }"#
 
 /// True when a terminal line looks like a hidden password / secret prompt (Ghostty secure-input indicator).
 fn is_password_prompt(raw: str) -> bool {

@@ -47,6 +47,12 @@ fn commands(app: App, query: str) -> Vec<Act> {
     act(mut l, query, "toggle inspector", shortcut_label(Cmd.Inspector, "Ctrl+Shift+I", b), .Inspector)
     act(mut l, query, "detach pane to window", shortcut_label(Cmd.Detach, "", b), .Detach)
     act(mut l, query, "toggle drop-down terminal", shortcut_label(Cmd.DropDown, app.dropdown_hotkey, b), .DropDown)
+    act(mut l, query, "broadcast input: ${onoff(app.broadcast)}", shortcut_label(Cmd.Broadcast, "Ctrl+Shift+Y", b), .Broadcast)
+    act(mut l, query, "edit snippets.json", "", .OpenSnippets)
+    act(mut l, query, "export backup vault (Desktop)", "", .ExportVault)
+    act(mut l, query, "import backup vault (Desktop)", "", .ImportVault)
+    for i in 0u64..app.snippets.len() { act(mut l, query, "snippet: ${app.snippets[i].name}", "run", .RunSnippet(i)) }
+    for i in 0u64..app.ssh_hosts.len() { act(mut l, query, "ssh: ${app.ssh_hosts[i]}", "connect", .OpenSsh(i)) }
     act(mut l, query, "next tab", shortcut_label(Cmd.NextTab, "Ctrl+Tab", b), .Do(Cmd.NextTab))
     act(mut l, query, "new git worktree", shortcut_label(Cmd.Worktree, "Ctrl+Shift+N", b), .Worktree)
     for i in 0u64..(PROFILE_COUNT + app.profiles.len()) { act(mut l, query, "new ${any_profile_name(i, app.profiles)} tab", "", .NewShell(i)) }
