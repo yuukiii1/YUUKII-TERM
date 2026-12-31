@@ -476,10 +476,10 @@ fn strip_w(app: App, cw: f32) -> f32 {
 }
 
 fn shell_width(app: App, cw: f32) -> f32 {
-    // Room to spare, so that the name of a shell is never cut with `...`.
-    let text = cell_px("new: ${profile_name(app.profile)}", cw) + 16.0
+    // Symmetric room around "new: <shell>" so text never crowds or crosses the right edge.
+    let text = cell_px("new: ${profile_name(app.profile)}", cw) + 4.0
     let side = list_px(app) - RAIL_W
-    if app.side_on && side > text { side } else { text }
+    if app.side_on && !app.tabs_top && side > text { side } else { text }
 }
 
 /// The width of the clickable left part of the bar. The rest of the bar drags the window.
@@ -1633,19 +1633,19 @@ fn draw(app: App, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box.fill()) { mut v =>
     v.col("root", ui.Box.fill().with_style(page)) { mut v =>
         v.row("nav", ui.Box { h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: bar, align: ui.Align.Center }) { mut v =>
-            v.row("logo", ui.Box { w: ui.Sizing.Fixed { pt: RAIL_W }, h: ui.Sizing.Fixed { pt: NAV_H }, style: logo, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+            v.row("logo", ui.Box { w: ui.Sizing.Fixed { pt: RAIL_W }, h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: logo, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
                 v.on_click(.Sidebar)
                 logo_view(app, mut v)
             }
             // The line after the name (folded) or after the shell (open) joins the line of the sidebar.
-            if !app.side_on { v.rect("edge", ui.Box { w: ui.Sizing.Fixed { pt: GAP }, h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: rule }) }
+            if !app.side_on || app.tabs_top { v.rect("edge", ui.Box { w: ui.Sizing.Fixed { pt: GAP }, h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: rule }) }
             let shell_w = shell_width(app, cw)
-            v.row("shell:${app.profile}:${shell_w}", ui.Box { w: ui.Sizing.Fixed { pt: shell_w }, h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: button, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            v.row("shell:${app.profile}:${shell_w}", ui.Box { w: ui.Sizing.Fixed { pt: shell_w }, h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: button, align: ui.Align.Center, justify: ui.Justify.Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
                 v.on_click(.NextShell)
                 v.on_right_click(.ShellList)
                 v.text("t", "new: ${scr(app, profile_name(app.profile), app.shell_ns)}", button)
             }
-            if app.side_on { v.rect("edge", ui.Box { w: ui.Sizing.Fixed { pt: GAP }, h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: rule }) }
+            if app.side_on && !app.tabs_top { v.rect("edge", ui.Box { w: ui.Sizing.Fixed { pt: GAP }, h: ui.Sizing.Fixed { pt: NAV_H - GAP }, style: rule }) }
             if app.tabs_top {
                 if app.shell_list {
                     for i in 0u64..PROFILE_COUNT { shell_pick(app, mut v, i, PICK_W, NAV_H - GAP) }
@@ -2272,8 +2272,15 @@ fn run_command(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, cmd: Cmd
             }
         }
         .Sidebar => {
-            app.side_on = !app.side_on
+            if app.tabs_top {
+                app.tabs_top = false
+                app.side_on = true
+            } else {
+                app.side_on = !app.side_on
+            }
             app.menu = 0u64
+            app.dirty = true
+            relayout(mut app, mut shells, now, mut actions, mut sh)
         }
         .Paste => {
             if find(app, app.layout.focused()) is .Some(k) {
