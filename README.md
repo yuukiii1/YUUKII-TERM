@@ -21,7 +21,7 @@
 
 <p align="center">
   <b>Cleared for takeoff. No TERMINAL delay.</b><br />
-  Yuukii is a fast native Windows terminal written in <a href="https://github.com/blood-lang/blood">Blood</a>, Win32 C, and Direct3D 11. No Electron. No telemetry. No account.
+  Yuukii is a fast native Windows terminal written in <a href="https://github.com/anomalyco/blood">Blood</a>, Win32 C, and Direct3D 11. No Electron. No telemetry. No account.
 </p>
 
 <p align="center">
