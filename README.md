@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img alt="release 0.1.3" src="https://img.shields.io/badge/release-0.1.3-7AA2F7?style=flat-square&labelColor=181A1F" /></a>
+  <a href="../../releases/latest"><img alt="release 0.1.4" src="https://img.shields.io/badge/release-0.1.4-7AA2F7?style=flat-square&labelColor=181A1F" /></a>
   <img alt="windows x64" src="https://img.shields.io/badge/platform-windows%20x64-E8E9ED?style=flat-square&labelColor=181A1F" />
   <img alt="blood 0.0.27" src="https://img.shields.io/badge/built%20with-blood%200.0.27-5FD38D?style=flat-square&labelColor=181A1F" />
   <img alt="ram ~362MB total" src="https://img.shields.io/badge/ram-~362MB%20total-5FD38D?style=flat-square&labelColor=181A1F" />
@@ -30,7 +30,7 @@
 
 Fresh captures from `yuukii.exe` on Windows 11.
 
-### what is new in 0.1.3
+### what is new in 0.1.4
 - **Under 500 MB RAM:** Total Working Set dropped from ~642 MB to **~362 MB** with 2 PowerShell tabs (`yuukii.exe` uses **~51 MB WS**). Native C stats (`yk_sys_stats`), PDH GPU engine counter (no WMI), lazy watcher, direct AI limit JSON reads, and on-demand `git` status.
 - **Bundled out of the box:** `fastfetch.exe`, `lua55.dll`, and `oh-my-posh.exe` ship inside both the installer and zip.
 - **3.5x faster `pwsh` tabs:** `-NoProfile`, cached Oh My Posh init (`omp-cache.ps1`), UTF-8 fix, and instant first-byte tab reveal.
@@ -136,7 +136,7 @@ Requires **Windows 10 (1809+) or Windows 11, 64-bit**. Optional tools: PowerShel
 <details open>
   <summary><b>option 1 — custom native win32 installer (recommended)</b></summary>
   <br />
-  Download <code>yuukii-0.1.0-installer-win64.exe</code> from <a href="../../releases/latest">Releases</a> and run it.
+  Download <code>yuukii-0.1.4-installer-win64.exe</code> from <a href="../../releases/latest">Releases</a> and run it.
   <ul>
     <li>Per-user install (no admin prompt) into <code>%LOCALAPPDATA%\Programs\yuukii</code>.</li>
     <li>Optional Desktop shortcut, optional per-user <code>PATH</code> entry, and Start Menu + Windows Installed Apps uninstaller.</li>
@@ -148,7 +148,7 @@ Requires **Windows 10 (1809+) or Windows 11, 64-bit**. Optional tools: PowerShel
 <details>
   <summary><b>option 2 — portable zip</b></summary>
   <br />
-  1. Download <code>yuukii-0.1.0-win64.zip</code> from <a href="../../releases/latest">Releases</a>.<br />
+  1. Download <code>yuukii-0.1.4-win64.zip</code> from <a href="../../releases/latest">Releases</a>.<br />
   2. Unzip the whole folder and keep <code>yuukii.exe</code> and <code>vcruntime140.dll</code> together.<br />
   3. Run <code>yuukii.exe</code>.
 </details>
@@ -158,9 +158,9 @@ Requires **Windows 10 (1809+) or Windows 11, 64-bit**. Optional tools: PowerShel
   <br />
 
   ```powershell
-  python release.py                                       # dist/yuukii-0.1.0-win64.zip
-  powershell -File installer/windows-custom/build.ps1     # dist/yuukii-0.1.0-installer-win64.exe
-  powershell -File installer/windows/build_installer.ps1  # dist/yuukii-0.1.0-setup-win64.exe (Inno fallback)
+  python release.py                                       # dist/yuukii-0.1.4-win64.zip
+  powershell -File installer/windows-custom/build.ps1     # dist/yuukii-0.1.4-installer-win64.exe
+  powershell -File installer/windows/build_installer.ps1  # dist/yuukii-0.1.4-setup-win64.exe (Inno fallback)
   ```
 </details>
 

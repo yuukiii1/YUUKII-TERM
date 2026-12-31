@@ -421,7 +421,7 @@ pub const APP_VERSION: str = "0.1.4"
 pub const UPDATE_SCRIPT: str = r#"$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $statusFile = Join-Path $env:APPDATA 'yuukii\update-status.txt'
-$cur = 'v0.1.3'
+$cur = 'v0.1.4'
 try {
     $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/yuukiii1/YUUKII-TERM/releases/latest' -Headers @{ 'User-Agent' = 'Yuukii-Updater' }
     $tag = [string]$rel.tag_name
