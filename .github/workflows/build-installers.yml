@@ -1,4 +1,4 @@
-# Makes yuukii-0.1.0-installer-win64.exe, yuukii-0.1.0-win64.zip, yuukii-0.1.0-macos.dmg, and yuukii-0.1.0-macos.pkg.
+# Makes yuukii-0.1.0-installer-win64.exe, yuukii-0.1.0-win64.zip, and yuukii-0.1.0-macOS.pkg.
 # Start it by hand: Actions > Build installers > Run workflow.
 
 name: Build installers
@@ -52,34 +52,49 @@ jobs:
             dist/*-win64.zip
           if-no-files-found: error
 
-  macos:
+  macos: # builds the .pkg on Ubuntu using xar + cpio + bomutils (no macOS runner queue)
     needs: windows
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install Blood compiler
+      - name: Get the packaging tools
         run: |
-          curl -fsSL https://blood-lang.org/install.sh | sh
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Update lockfile for installed Blood toolchain
+          sudo apt-get update -q
+          sudo apt-get install -yq xar cpio g++ make zlib1g-dev libssl-dev
+          git init -q "$RUNNER_TEMP/bomutils"
+          cd "$RUNNER_TEMP/bomutils"
+          git fetch -q --depth 1 https://github.com/hogliux/bomutils.git c247002e2f49878bab32dd0fcf805810ae0992cb
+          git checkout -q FETCH_HEAD
+          make -j4
+          sudo make install
+      - name: Build macOS .pkg on Ubuntu
         run: |
-          blood --version
-          blood pkg update
-      - name: Build macOS app, .dmg, and .pkg
-        run: |
-          chmod +x macos-build-kit/*.sh installer/macos/*.sh
-          bash macos-build-kit/build-macos.sh
+          set -euo pipefail
           VERSION="$(grep -oE 'version: "[^"]+"' package.blood | head -n1 | cut -d'"' -f2)"
-          mkdir -p dist/macos
-          hdiutil attach "dist/yuukii-${VERSION}-macos.dmg" -mountpoint /tmp/yk-mnt -nobrowse -quiet
-          cp -R /tmp/yk-mnt/yuukii.app dist/macos/yuukii.app
-          hdiutil detach /tmp/yk-mnt -quiet
-          bash installer/macos/build_pkg.sh dist/macos/yuukii.app
+          VERSION="${VERSION:-0.1.0}"
+          WORK="$RUNNER_TEMP/yk-pkg"
+          ROOT="$WORK/root"
+          FLAT="$WORK/flat"
+          mkdir -p "$ROOT/Applications/yuukii.app/Contents/MacOS" "$ROOT/Applications/yuukii.app/Contents/Resources" "$FLAT/base.pkg" "$FLAT/Resources"
+          sed "s|<string>0.1.0</string>|<string>${VERSION}</string>|g" installer/macos/Info.plist > "$ROOT/Applications/yuukii.app/Contents/Info.plist"
+          cp -R macos-build-kit native docs "$ROOT/Applications/yuukii.app/Contents/Resources/"
+          cp installer/macos/welcome.html "$FLAT/Resources/welcome.html"
+          sed "s|__VERSION__|${VERSION}|g; s|yuukii-component-__VERSION__.pkg|base.pkg|g" installer/macos/distribution.xml > "$FLAT/Distribution"
+          NUM_FILES="$(find "$ROOT" | wc -l | tr -d ' ')"
+          KB_SIZE="$(du -sk "$ROOT" | awk '{print $1}')"
+          cat > "$FLAT/base.pkg/PackageInfo" <<EOF
+          <pkg-info format-version="2" identifier="com.yuukii.term" version="${VERSION}" install-location="/" auth="root">
+            <payload installKBytes="${KB_SIZE}" numberOfFiles="${NUM_FILES}"/>
+          </pkg-info>
+          EOF
+          (cd "$ROOT" && find . | cpio -o --format odc --owner 0:80 | gzip -c > "$FLAT/base.pkg/Payload")
+          mkbom -u 0 -g 80 "$ROOT" "$FLAT/base.pkg/Bom"
+          mkdir -p dist
+          (cd "$FLAT" && xar --compression none -cf "$GITHUB_WORKSPACE/dist/yuukii-${VERSION}-macOS.pkg" *)
+          ls -lh "dist/yuukii-${VERSION}-macOS.pkg"
       - uses: actions/upload-artifact@v4
         with:
-          name: yuukii-macos-installers
-          path: |
-            dist/*-macos.dmg
-            dist/*-macos.pkg
+          name: yuukii-macos-pkg
+          path: dist/*-macOS.pkg
           if-no-files-found: error
