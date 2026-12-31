@@ -137,7 +137,7 @@ fn take_answer(mut app: App, now: u64) needs { std.sys.Fs } {
     app.diff = body
 }
 
-/// The edge under the pointer: 0 none, 1 the right edge of the sidebar, 2 the left edge of the code panel.
+/// The edge under the pointer: 0 none, 1 the right edge of the sidebar, 2 the left edge of the code panel, 3 split divider.
 fn edge_at(app: App, x: f32, y: f32) -> u64 {
     if y < NAV_H { return 0u64 }
     let list_w = list_px(app)
@@ -145,11 +145,24 @@ fn edge_at(app: App, x: f32, y: f32) -> u64 {
     let code_w = code_width(app.win_w, list_w, app.code_open, app.code_w)
     let left = app.win_w - code_w
     if app.code_open && code_w > 0.0 && x >= left - GRIP && x <= left + GRIP { return 2u64 }
+    if app.layout.shown().len() >= 2u64 && !app.split_zoom {
+        let area = split_area(app)
+        let div_x = area.x + (area.w - SPLIT_GAP) * clamp_to(app.split_ratio, 0.2, 0.8)
+        if y >= area.y && y <= area.y + area.h && x >= div_x - GRIP && x <= div_x + GRIP { return 3u64 }
+    }
     0u64
 }
 
 /// Moves the edge in the drag to `x`. True when the width changed enough to resize the shells.
 fn drag_to(mut app: App, x: f32) -> bool {
+    if app.drag == 3u64 {
+        let area = split_area(app)
+        if area.w <= SPLIT_GAP + 1.0 { return false }
+        let want = clamp_to((x - area.x) / (area.w - SPLIT_GAP), 0.2, 0.8)
+        if want - app.split_ratio < 0.01 && app.split_ratio - want < 0.01 { return false }
+        app.split_ratio = want
+        return true
+    }
     let list_w = list_px(app)
     let old = if app.drag == 1u64 { list_w } else { code_width(app.win_w, list_w, true, app.code_w) }
     let want = if app.drag == 1u64 { clamp_to(x, LIST_MIN, LIST_MAX) } else { clamp_to(app.win_w - x, CODE_MIN, app.win_w - list_w - WORK_MIN) }

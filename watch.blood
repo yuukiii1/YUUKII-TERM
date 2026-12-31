@@ -35,8 +35,15 @@ function num($line, $name) { [long][regex]::Match($line, '"' + $name + '":(\d+)'
 # How full the context of one Claude Code process is, in percent. The status line gives it; without that,
 # the last message of the transcript does (it reads only what is new).
 $seenTok = @{}
+$script:paneSid = @{}
 function claude-context($id) {
-    $sid = (Get-Content -Raw (Join-Path $HOME ".claude\sessions\$id.json") | ConvertFrom-Json).sessionId
+    if (-not $id) { return '' }
+    $sid = $null
+    $sf = Join-Path $HOME ".claude\sessions\$id.json"
+    if (Test-Path -LiteralPath $sf) {
+        try { $sid = (Get-Content -Raw -LiteralPath $sf -ErrorAction Stop | ConvertFrom-Json).sessionId } catch {}
+    }
+    if ($sid) { $script:paneSid[$id] = $sid } else { $sid = $script:paneSid[$id] }
     if (-not $sid) { return '' }
     $given = Join-Path $env:APPDATA "yuukii\ctx-$sid.txt"
     if (Test-Path -LiteralPath $given) { return [string][int](Get-Content -Raw -LiteralPath $given) }

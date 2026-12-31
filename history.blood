@@ -1,0 +1,95 @@
+namespace yuukii
+
+/// One command stored in Yuukii's persistent `bsqlite` FTS5 search archive.
+pub struct HistoryHit {
+    cmd: str,
+    cwd: str,
+    shell: str,
+    ts: str,
+}
+
+/// Escapes a SQL string literal safely (doubles single quotes, strips NUL bytes).
+pub fn sql_quote(s: str) -> str {
+    let clean = split(s, 0u32)
+    let joined = ""
+    let k = 0u64
+    while k < clean.len() {
+        std.text.push(mut joined, clean[k])
+        k += 1u64
+    }
+    let parts = split(joined, 39u32)
+    let out = "'"
+    let i = 0u64
+    while i < parts.len() {
+        if i > 0u64 { std.text.push(mut out, "''") }
+        std.text.push(mut out, parts[i])
+        i += 1u64
+    }
+    std.text.push(mut out, "'")
+    out
+}
+
+/// Converts a `bsqlite.OwnedVal` cell to a Blood string.
+fn val_text(v: bsqlite.OwnedVal) -> str {
+    match v {
+        .Text(bytes) => std.text.from_utf8(bytes) ?? "",
+        .Int(n) => "${n}",
+        _ => "",
+    }
+}
+
+/// Initializes the FTS5 virtual table inside the open `bsqlite` database.
+pub fn history_init(mut db: bsqlite.Database) -> bool needs { std.sys.Fs } {
+    let res = try {
+        let _ = db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS commands_fts USING fts5(cmd, cwd, shell, ts)")?
+        true
+    }
+    match res {
+        .Ok(ok) => ok,
+        .Err(_) => false,
+    }
+}
+
+/// Inserts a single command entry into the FTS5 search archive.
+pub fn history_add(mut db: bsqlite.Database, cmd: str, cwd: str, shell: str, ts: str) -> bool needs { std.sys.Fs } {
+    if cmd.trim().len() == 0u64 { return false }
+    let sql = "INSERT INTO commands_fts(cmd, cwd, shell, ts) VALUES(${sql_quote(cmd)}, ${sql_quote(cwd)}, ${sql_quote(shell)}, ${sql_quote(ts)})"
+    let res = try {
+        let _ = db.exec(sql)?
+        true
+    }
+    match res {
+        .Ok(ok) => ok,
+        .Err(_) => false,
+    }
+}
+
+/// Searches the FTS5 archive using Blood 0.0.28 streaming FTS5 token lookup.
+/// Empty `query` returns the newest rows up to `limit`.
+pub fn history_search(mut db: bsqlite.Database, query: str, limit: u64) -> Vec<HistoryHit> needs { std.sys.Fs } {
+    let lim = if limit == 0u64 { 20u64 } else if limit > 200u64 { 200u64 } else { limit }
+    let q = query.trim()
+    let sql = if q.len() == 0u64 {
+        "SELECT cmd, cwd, shell, ts FROM commands_fts ORDER BY rowid DESC LIMIT ${lim}"
+    } else {
+        "SELECT cmd, cwd, shell, ts FROM commands_fts WHERE commands_fts MATCH ${sql_quote(q)} ORDER BY rowid DESC LIMIT ${lim}"
+    }
+    let res = try { db.query(sql)? }
+    match res {
+        .Err(_) => [],
+        .Ok(rs) => {
+            let hits: Vec<HistoryHit> = []
+            for row in rs.rows {
+                if row.vals.len() >= 4u64 {
+                    hits.push(HistoryHit {
+                        cmd: val_text(row.vals[0u64]),
+                        cwd: val_text(row.vals[1u64]),
+                        shell: val_text(row.vals[2u64]),
+                        ts: val_text(row.vals[3u64]),
+                    })
+                }
+            }
+            hits
+        }
+    }
+}

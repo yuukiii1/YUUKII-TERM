@@ -93,8 +93,9 @@ struct App {
     /// The Oh My Posh theme, empty for the Yuukii prompt; `seen` is the last text of `settings.json`.
     prompt: str,
     smooth: bool,
-    /// The smooth scroll that runs now: which view, the rows still to travel and the part of a row drawn.
+    /// The smooth scroll that runs now: which view, native Blood 0.0.28 WheelEase in px, wheel kind latch, sub-row offset.
     roll_id: u64, roll_want: f32, roll_frac: f32, roll_ns: u64,
+    roll_ease: motion.WheelEase, roll_kind: motion.WheelDeltaKind,
     seen: str,
     /// The `Files` list in the sidebar is open.
     code: ui.terminal.PaneState,
@@ -149,9 +150,10 @@ struct App {
     temp: str,
     home: str,
     saved: str,
-    /// The widths that the user chose (`code_w` 0: a share of the window), and the edge in a drag: 0 none, 1 sidebar, 2 panel.
+    /// The widths that the user chose (`code_w` 0: a share of the window), split divider ratio (0.2..0.8), and drag: 0 none, 1 sidebar, 2 panel, 3 split.
     list_w: f32,
     code_w: f32,
+    split_ratio: f32,
     drag: u64,
     /// The start screen is on; `splash_ms` is its age.
     splash: bool,
@@ -1327,31 +1329,45 @@ fn loader(step: u64) -> str {
 /// The name of the diff panel for a smooth scroll; shells use their pane id.
 const ROLL_CODE: u64 = 0xFFFFFFFFFFFFFFFFu64
 
-/// A terminal, drawn a part of a row lower while its smooth scroll runs.
+/// A terminal, drawn a part of a row lower while its smooth scroll runs (device-pixel snapped).
 fn rolled(app: App, mut v: ui.View<Msg>, id: u64, state: ui.terminal.PaneState) {
-    let down: f32 = if app.roll_id == id { app.roll_frac * app.metrics.cell_h } else { 0.0 }
+    let down: f32 = if app.roll_id == id { motion.device_pixel((app.roll_frac * app.metrics.cell_h).to_f64(), 1.0).to_f32() } else { 0.0 }
     let clip = v.style(ui.Style { clip_children: true })
     v.col("roll", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, style: clip, pad: ui.Insets { left: 0.0, top: down, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
         ui.terminal.view_pane(state, mut v)
     }
 }
 
-/// Keeps a wheel step for the next frames. False when the view has no rows to travel, as in a full screen program.
-fn roll_start(mut app: App, id: u64, state: ui.terminal.PaneState, input: ui.terminal.PaneInput) -> bool {
+/// Starts or retargets native Blood 0.0.28 `motion.WheelEase` smooth scroll. False when at a bound or in a full-screen program.
+fn roll_start(mut app: App, id: u64, state: ui.terminal.PaneState, input: ui.terminal.PaneInput, mods: u32, now: u64) -> bool {
     if !app.smooth { return false }
     let delta = match input {
         .Scroll { delta_lines, .. } => delta_lines,
         _ => 0i64,
     }
     let off = state.term.viewport_offset()
-    if !((delta > 0i64 && off < state.term.scrollback_len()) || (delta < 0i64 && off > 0u64)) { return false }
-    if app.roll_id != id {
+    let len = state.term.scrollback_len()
+    if !((delta > 0i64 && off < len) || (delta < 0i64 && off > 0u64)) { return false }
+    let now_s = now.to_f64() / 1_000_000_000.0
+    let _ = app.roll_kind.step(now_s, ui.engine.wheel_notch(mods))
+    let ch = if app.metrics.cell_h > 1.0 { app.metrics.cell_h.to_f64() } else { 16.0 }
+    let max_px = len.to_f64() * ch
+    let cur_px = off.to_f64() * ch + app.roll_frac.to_f64() * ch
+    if app.roll_id != id || app.roll_ease.done() {
         app.roll_id = id
-        app.roll_want = 0.0
-        app.roll_frac = 0.0
+        let to_px = clamp_px(cur_px + delta.to_f64() * ch, 0.0, max_px)
+        app.roll_ease = motion.WheelEase.new(cur_px, to_px, 1.0, motion.WheelCurve.Chromium)
+    } else {
+        let to_px = clamp_px(app.roll_ease.target() + delta.to_f64() * ch, 0.0, max_px)
+        let _ = app.roll_ease.retarget(to_px, 1.0)
     }
-    app.roll_want += delta.to_f32()
+    app.roll_want = 1.0
+    app.roll_ns = now
     true
+}
+
+fn clamp_px(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo { lo } else if v > hi { hi } else { v }
 }
 
 /// One wheel step of one row, as the terminal takes it.
@@ -1360,29 +1376,42 @@ fn roll_row(mut state: ui.terminal.PaneState, rows: i64, now: u64, mut actions: 
     state.handle_input(.Scroll { delta_lines: rows, mods: vt.KeyMods {}, col: 0u64, row: 0u64, x_pt: 0.0, y_pt: 0.0 }, now, mut actions)
 }
 
-/// Moves the running smooth scroll by one frame.
+/// Moves the running native `motion.WheelEase` smooth scroll by one frame.
 fn roll_tick(mut app: App, now: u64, mut actions: Vec<ui.terminal.PaneAction>) {
-    let dt = if app.roll_ns == 0u64 || now - app.roll_ns > 40_000_000u64 { 16.0 } else { (now - app.roll_ns).to_f32() / 1_000_000.0 }
+    if app.roll_want == 0.0 && app.roll_frac == 0.0 && app.roll_ease.done() {
+        app.roll_ns = now
+        return
+    }
+    let dt_ns = if app.roll_ns == 0u64 || now < app.roll_ns || now - app.roll_ns > 40_000_000u64 { 16_000_000u64 } else { now - app.roll_ns }
     app.roll_ns = now
-    if app.roll_want == 0.0 && app.roll_frac == 0.0 { return }
     let pane: Option<u64> = if app.roll_id == ROLL_CODE { .None } else { find(app, app.roll_id) }
     if app.roll_id != ROLL_CODE && pane is .None {
         app.roll_want = 0.0
         app.roll_frac = 0.0
+        app.roll_ease = motion.WheelEase.still(0.0, motion.WheelCurve.Chromium)
         return
     }
     let (off, len) = match pane {
         .Some(k) => (app.panes[k].state.term.viewport_offset(), app.panes[k].state.term.scrollback_len()),
         .None => (app.code.term.viewport_offset(), app.code.term.scrollback_len()),
     }
-    // Do not travel past the first or the last row.
-    if (off == 0u64 && app.roll_frac + app.roll_want < 0.0) || (off >= len && app.roll_frac + app.roll_want > 0.0) { app.roll_want = 0.0 - app.roll_frac }
-    let (rows, want, frac) = roll_step(app.roll_want, app.roll_frac, dt)
-    app.roll_want = want
-    app.roll_frac = frac
+    let ch = if app.metrics.cell_h > 1.0 { app.metrics.cell_h.to_f64() } else { 16.0 }
+    app.roll_ease.advance(dt_ns.to_f64() / 1_000_000_000.0, false)
+    let raw_px = clamp_px(app.roll_ease.value(), 0.0, len.to_f64() * ch)
+    let px = motion.device_pixel(raw_px, 1.0)
+    let pos_rows = px / ch
+    let whole_f = pos_rows.to_i64()
+    let whole = if pos_rows < whole_f.to_f64() { whole_f - 1i64 } else { whole_f }
+    let delta_rows = whole - off.to_i64()
+    if app.roll_ease.done() {
+        app.roll_want = 0.0
+        app.roll_frac = 0.0
+    } else {
+        app.roll_frac = (pos_rows - whole.to_f64()).to_f32()
+    }
     match pane {
-        .Some(k) => roll_row(mut app.panes[k].state, rows, now, mut actions),
-        .None => roll_row(mut app.code, rows, now, mut actions),
+        .Some(k) => roll_row(mut app.panes[k].state, delta_rows, now, mut actions),
+        .None => roll_row(mut app.code, delta_rows, now, mut actions),
     }
     actions.clear()
     app.dirty = true
@@ -1481,7 +1510,7 @@ fn cursor_cell(app: App, w: f32, h: f32) -> ui.Rect {
     if !app.panes[k].ready || app.menu > 0u64 || app.asking > 0u64 { return none }
     let c = app.panes[k].state.term.cursor()
     if !c.visible || app.panes[k].state.term.viewport_offset() != 0 { return none }
-    let r = shell_rect(app, k, split_rect(0u64, app.layout.shown().len(), Rect { x: 0.0, y: 0.0, w, h }))
+    let r = shell_rect(app, k, split_rect_ratio(0u64, app.layout.shown().len(), Rect { x: 0.0, y: 0.0, w, h }, app.split_ratio))
     let met = app.panes[k].state.metrics
     ui.Rect.new(r.x + met.pad_x + c.col.to_f32() * met.cell_w, r.y + met.pad_y + c.row.to_f32() * met.cell_h, met.cell_w, met.cell_h)
 }
@@ -1497,7 +1526,7 @@ fn work(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             for k in 0u64..app.panes.len() {
                 for i in 0u64..n {
                     if shown[i] != app.panes[k].id { continue }
-                    let r = split_rect(i, n, Rect { x: 0.0, y: 0.0, w, h })
+                    let r = split_rect_ratio(i, n, Rect { x: 0.0, y: 0.0, w, h }, app.split_ratio)
                     v.col("at${app.panes[k].id}", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
                         tile(app, mut v, k, r, i == 0u64, n > 1u64)
                     }
@@ -2005,7 +2034,7 @@ fn relayout(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, now: u64, m
     for k in 0u64..app.panes.len() {
         // A pane of the split keeps the size of its cell, also while another pane shows alone.
         let r = match app.layout.place(app.panes[k].id) {
-            .Some(i) => shell_rect(app, k, split_rect(i, app.layout.group.len(), area)),
+            .Some(i) => shell_rect(app, k, split_rect_ratio(i, app.layout.group.len(), area, app.split_ratio)),
             .None => shell_rect(app, k, area),
         }
         app.panes[k].state.handle_input(.Resize { width_pt: r.w, height_pt: r.h }, now, mut actions)
@@ -2995,7 +3024,7 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                 let left = app.win_w - code_w
                 if code_w > 0.0 && ptr_x >= left {
                     if ui.terminal.translate_host_event(ev, app.code.metrics, app.code.term.size(), ptr_x - left, ptr_y - NAV_H - HEAD_H, ui.terminal.InputContext {}, "", mut tracker) is .Some(input) {
-                        if !roll_start(mut app, ROLL_CODE, app.code, input) { app.code.handle_input(input, t, mut actions) }
+                        if !roll_start(mut app, ROLL_CODE, app.code, input, ev.mods, t) { app.code.handle_input(input, t, mut actions) }
                         actions.clear()
                         app.dirty = true
                     }
@@ -3137,14 +3166,14 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             }
             let area = split_area(app)
             let shown = app.layout.shown()
-            let r = term_rect(split_rect(0u64, shown.len(), area))
+            let r = term_rect(split_rect_ratio(0u64, shown.len(), area, app.split_ratio))
             let pop = popup_rect(app)
             let on_pop = pop.w > 0.0 && ptr_x >= pop.x && ptr_x < pop.x + pop.w && ptr_y >= pop.y && ptr_y < pop.y + pop.h
             // A press on a side cell brings that pane to the main place. The shell does not get that press.
             if ev.kind == ui.engine.EV_DOWN && !on_pop && app.menu == 0u64 && app.asking == 0u64 {
                 let hit: Option<u64> = .None
                 for i in 1u64..shown.len() {
-                    let c = split_rect(i, shown.len(), area)
+                    let c = split_rect_ratio(i, shown.len(), area, app.split_ratio)
                     if ptr_x >= c.x && ptr_x < c.x + c.w && ptr_y >= c.y && ptr_y < c.y + c.h { hit = .Some(shown[i]) }
                 }
                 if hit is .Some(id) {
@@ -3196,7 +3225,7 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                 let ctx = ui.terminal.InputContext { has_selection: app.panes[k].state.selection is .Some(_), overlay_open: !(app.panes[k].state.overlay is .None) }
                 if ui.terminal.translate_host_event(local, app.panes[k].state.metrics, app.panes[k].state.term.size(), ptr_x - r.x, ptr_y - r.y, ctx, "", mut tracker) is .Some(input) {
                     let at_id = app.panes[k].id
-                    if ev.kind == ui.engine.EV_SCROLL && roll_start(mut app, at_id, app.panes[k].state, input) { continue }
+                    if ev.kind == ui.engine.EV_SCROLL && roll_start(mut app, at_id, app.panes[k].state, input, ev.mods, t) { continue }
                     // Inline Find bar in `foot`: intercept keys when Find is open so `ui.terminal`'s floating pill never draws.
                     if app.find_on && app.find_pane == app.panes[k].id && (ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT) {
                         let km = ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.current())
@@ -3971,6 +4000,8 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         roll_want: 0.0,
         roll_frac: 0.0,
         roll_ns: 0u64,
+        roll_ease: motion.WheelEase.still(0.0, motion.WheelCurve.Chromium),
+        roll_kind: motion.WheelDeltaKind.new(),
         seen: "",
         fetch: false,
         shell_list: false,
@@ -4041,6 +4072,7 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         saved: "",
         list_w: LIST_W,
         code_w: 0.0,
+        split_ratio: 0.5,
         drag: 0u64,
         splash: splash,
         pal_text: "",

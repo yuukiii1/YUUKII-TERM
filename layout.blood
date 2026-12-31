@@ -128,9 +128,10 @@ fn Layout.step(mut l: Layout, forward: bool) {
     l.raise()
 }
 
-/// Cell `i` of `n` in `r`, as a spiral: the first takes the left half, each next one half of the rest
-/// (top, then left, then top), the last one all of the rest.
-fn split_rect(i: u64, n: u64, r: Rect) -> Rect {
+/// Cell `i` of `n` in `r`, as a spiral: the first takes `ratio` of the width (default 0.5),
+/// each next one half of the rest (top, then left, then top), the last one all of the rest.
+fn split_rect_ratio(i: u64, n: u64, r: Rect, ratio: f32) -> Rect {
+    let split = clamp_to(ratio, 0.2, 0.8)
     let x = r.x
     let y = r.y
     let w = r.w
@@ -138,8 +139,9 @@ fn split_rect(i: u64, n: u64, r: Rect) -> Rect {
     let k = 0u64
     while k < i && k + 1u64 < n {
         if k % 2u64 == 0u64 {
-            w = (w - SPLIT_GAP) / 2.0
-            x = x + w + SPLIT_GAP
+            let cut = if k == 0u64 { (w - SPLIT_GAP) * split } else { (w - SPLIT_GAP) / 2.0 }
+            x = x + cut + SPLIT_GAP
+            w = w - cut - SPLIT_GAP
         } else {
             h = (h - SPLIT_GAP) / 2.0
             y = y + h + SPLIT_GAP
@@ -147,9 +149,18 @@ fn split_rect(i: u64, n: u64, r: Rect) -> Rect {
         k += 1u64
     }
     if i + 1u64 < n {
-        if i % 2u64 == 0u64 { w = (w - SPLIT_GAP) / 2.0 } else { h = (h - SPLIT_GAP) / 2.0 }
+        if i % 2u64 == 0u64 {
+            w = if i == 0u64 { (w - SPLIT_GAP) * split } else { (w - SPLIT_GAP) / 2.0 }
+        } else {
+            h = (h - SPLIT_GAP) / 2.0
+        }
     }
     Rect { x, y, w, h }
+}
+
+/// Cell `i` of `n` in `r`, as a spiral with a 50/50 first split.
+fn split_rect(i: u64, n: u64, r: Rect) -> Rect {
+    split_rect_ratio(i, n, r, 0.5)
 }
 
 /// Whether `n` panes in `r` can become one more and the smallest one stays readable.

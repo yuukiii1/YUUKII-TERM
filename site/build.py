@@ -99,20 +99,8 @@ def extract_splash():
 def run():
     extract_frames()
     extract_splash()
-    md = (ROOT / "docs" / "GUIDE.md").read_text(encoding="utf-8")
-    toc = "".join(
-        f'<a href="#{slug(t)}">{html.escape(t)}</a>'
-        for t in re.findall(r"^## (.+)$", md, re.M)
-    )
-    page = f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>yuukii guide</title><meta name="description" content="Keys, settings and agent features of the yuukii terminal.">
-<link rel="icon" href="mark.svg"><link rel="stylesheet" href="style.css"><script defer src="/_vercel/insights/script.js"></script></head>
-<body class="docs"><header class="bar"><a class="name" href="./">yuukii</a><span>guide</span><span class="end"><a href="./">back to terminal</a></span></header>
-<nav aria-label="Sections">{toc}</nav>
-<main>{convert(md)}</main></body></html>
-"""
-    (SITE / "docs.html").write_text(page, encoding="utf-8")
+    import build_docs
+    build_docs.run()
     for f in [
         ROOT / "docs/brand/mark.svg",
         ROOT / "docs/brand/social.png",
@@ -125,7 +113,6 @@ def run():
     installers = sorted(glob.glob(str(ROOT / "dist" / "*installer*.exe")))
     if installers:
         shutil.copy(installers[-1], SITE / "yuukii-installer-win64.exe")
-    assert '<h2 id="keys">' in page and "<table>" in page
 
 
 if __name__ == "__main__":

@@ -1,0 +1,28 @@
+namespace yuukii
+
+test "history sql_quote escapes single quotes" {
+    assert(sql_quote("echo 'hi'") == "'echo ''hi'''")
+    assert(sql_quote("plain") == "'plain'")
+}
+
+test "history fts5 round trip" {
+    provide { std.sys.SystemFs } {
+        let open_res = try { bsqlite.Database.open_memory([], .Exclusive)? }
+        match open_res {
+            .Err(_) => assert(false),
+            .Ok(db) => {
+                assert(history_init(mut db))
+                assert(history_add(mut db, "blood test --release", "D:/Code/yuukii", "pwsh", "2027-01-01T01:55:00Z"))
+                assert(history_add(mut db, "git status -sb", "D:/Code/yuukii", "pwsh", "2027-01-01T01:56:00Z"))
+                assert(!history_add(mut db, "   ", "D:/Code/yuukii", "pwsh", "2027-01-01T01:57:00Z"))
+                let all = history_search(mut db, "", 10u64)
+                assert(all.len() == 2u64)
+                let hits = history_search(mut db, "blood", 10u64)
+                assert(hits.len() == 1u64)
+                assert(hits[0u64].cmd == "blood test --release")
+                assert(hits[0u64].shell == "pwsh")
+                db.close()
+            }
+        }
+    }
+}
