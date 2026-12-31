@@ -16,22 +16,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install Blood compiler
-        shell: powershell
+        shell: bash
         run: |
-          irm https://blood-lang.org/install.ps1 | iex
-          $candidates = @(
-            "$env:LOCALAPPDATA\Programs\Blood\bin",
-            "$env:USERPROFILE\.blood\bin",
-            "$env:USERPROFILE\blood\bin"
-          )
-          $found = $candidates | Where-Object { Test-Path (Join-Path $_ "blood.exe") } | Select-Object -First 1
-          if (-not $found) {
-            $hit = Get-ChildItem -Path $env:USERPROFILE, $env:LOCALAPPDATA -Recurse -Filter "blood.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($hit) { $found = $hit.DirectoryName }
-          }
-          if (-not $found) { throw "blood.exe not found after install" }
-          Write-Host "Found blood.exe at: $found"
-          $found | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          curl -fsSL https://blood-lang.org/install.sh | sh
+          if [ -d "$HOME/.blood/bin" ]; then
+            echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          elif [ -d "$LOCALAPPDATA/Programs/Blood/bin" ]; then
+            echo "$LOCALAPPDATA/Programs/Blood/bin" >> "$GITHUB_PATH"
+          fi
       - name: Check and test Yuukii
         shell: powershell
         run: |
