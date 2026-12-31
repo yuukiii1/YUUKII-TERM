@@ -11,6 +11,7 @@ Uses Yuukii's exact 60-30-10 brand palette:
   warn   #FF9F43
   err    #FF5F57
 """
+import html
 import os
 
 OUT = os.path.dirname(os.path.abspath(__file__))
@@ -43,7 +44,10 @@ BASE_CSS = f"""
 
 
 def frame(title: str, subtitle: str, body: str, extra_css: str = "", h: int = 230) -> str:
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 {h}" width="820" height="{h}" role="img" aria-label="{title}">
+    safe_aria = html.escape(title, quote=True)
+    safe_title = html.escape(title)
+    safe_sub = html.escape(subtitle)
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 {h}" width="820" height="{h}" role="img" aria-label="{safe_aria}">
 <defs>
   <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
     <stop offset="0%" stop-color="{FLAKE}" stop-opacity="0.0"/>
@@ -67,8 +71,8 @@ def frame(title: str, subtitle: str, body: str, extra_css: str = "", h: int = 23
 <rect x="1" y="1" width="818" height="30" fill="{PANEL}" rx="4"/>
 <rect x="1" y="29" width="818" height="2" fill="url(#glow)"/>
 <text x="16" y="20" class="a b">yuukii</text>
-<text x="78" y="20" class="m sm">/ {title}</text>
-<text x="804" y="20" text-anchor="end" class="m xs">{subtitle}</text>
+<text x="78" y="20" class="m sm">/ {safe_title}</text>
+<text x="804" y="20" text-anchor="end" class="m xs">{safe_sub}</text>
 {body}
 </svg>
 """

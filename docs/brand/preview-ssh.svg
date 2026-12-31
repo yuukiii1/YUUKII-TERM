@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 230" width="820" height="230" role="img" aria-label="dedicated ssh & tunnels tab">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 230" width="820" height="230" role="img" aria-label="dedicated ssh &amp; tunnels tab">
 <defs>
   <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
     <stop offset="0%" stop-color="#7AA2F7" stop-opacity="0.0"/>
@@ -40,7 +40,7 @@
 <rect x="1" y="1" width="818" height="30" fill="#181A1F" rx="4"/>
 <rect x="1" y="29" width="818" height="2" fill="url(#glow)"/>
 <text x="16" y="20" class="a b">yuukii</text>
-<text x="78" y="20" class="m sm">/ dedicated ssh & tunnels tab</text>
+<text x="78" y="20" class="m sm">/ dedicated ssh &amp; tunnels tab</text>
 <text x="804" y="20" text-anchor="end" class="m xs">~/.ssh/config · tunnels.json · mstsc · cloudflared</text>
 
         <rect x="14" y="42" width="388" height="142" fill="#181A1F" stroke="#252933"/>
