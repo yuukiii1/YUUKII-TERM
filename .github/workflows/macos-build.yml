@@ -2,6 +2,14 @@ name: macOS Build (.dmg + .pkg)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "**.blood"
+      - "native/**"
+      - "macos-build-kit/**"
+      - "installer/macos/**"
+      - ".github/workflows/macos-build.yml"
 
 jobs:
   build-macos:
@@ -14,20 +22,21 @@ jobs:
           curl -fsSL https://blood-lang.org/install.sh | sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-      - name: Check prerequisites
+      - name: Update package lock for installed Blood toolchain
         run: |
-          chmod +x macos-build-kit/*.sh installer/macos/*.sh
-          ./macos-build-kit/check-prereqs.sh
+          blood --version
+          blood pkg update
 
       - name: Build macOS app, .dmg, and .pkg
         run: |
-          ./macos-build-kit/build-macos.sh
+          chmod +x macos-build-kit/*.sh installer/macos/*.sh
+          bash macos-build-kit/build-macos.sh
           VERSION="$(grep -oE 'version: "[^"]+"' package.blood | head -n1 | cut -d'"' -f2)"
           mkdir -p dist/macos
           hdiutil attach "dist/yuukii-${VERSION}-macos.dmg" -mountpoint /tmp/yk-mnt -nobrowse -quiet
           cp -R /tmp/yk-mnt/yuukii.app dist/macos/yuukii.app
           hdiutil detach /tmp/yk-mnt -quiet
-          ./installer/macos/build_pkg.sh dist/macos/yuukii.app
+          bash installer/macos/build_pkg.sh dist/macos/yuukii.app
 
       - name: Upload macOS installers
         uses: actions/upload-artifact@v4
