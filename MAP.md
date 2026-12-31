@@ -158,7 +158,7 @@ Ctrl+Shift+T new shell, D split, N new worktree shell, W close, E next theme, M 
 
 ## fx.blood
 - `FX_TRAIL` 1, `FX_CRT` 2, `FX_SPOT` 4, `FX_BLINK` 16, `FX_SWEEP` 32 (bell flash, shake, success pulse), `FX_DIM` 64, `FX_DEFAULT` 113; times `TRAIL_NS`, `GLIDE_NS` 100 ms, `FLASH_NS`, `SHAKE_NS`, `BLINK_STOP_NS`, `FADE_NS` 200 ms, `FADE_OUT_NS` 160 ms (20% shorter exits, quadratic ease-out).
-- `Fx` (times and places of the events), `Fx.new()`, `phase(now, at, length) -> Option<0..1>`, `entered(fx, n)` (popup row ease-out), `move_cursor(fx, x, y, now)`, `cursor_at(fx)` (gliding place), `gliding(fx)`, `blink_fade(now, typed)`, `copies(cells)` (cursor copies of a trail, 4 to 48; `fx_layer` draws them in the cursor shape), `shake(fx)`, `animating(fx, effects)`.
+- `Fx` (times and places of the events, incl. `knob_ns`, `press_ns`, `press_id`), `Fx.new()`, `phase(now, at, length) -> Option<0..1>`, `entered(fx, n)` (popup row ease-out), `knob_stretch(fx)` (12% slider knob stretch), `press_scale(fx, id)` (0.97 button press scale), `accent_edge(v, w, open, accent)` (2 pt animated accent sweep + colored shadow), `move_cursor(fx, x, y, now)`, `cursor_at(fx)` (gliding place), `gliding(fx)`, `blink_fade(now, typed)`, `copies(cells)` (cursor copies of a trail, 4 to 48; `fx_layer` draws them in the cursor shape), `shake(fx)`, `animating(fx, effects)`.
 - `params`, `shade(view, rect, material, color, numbers)`: paint with a shader material. `fx_layer(...)`: background, own cursor (block see-through, bar, underline; a border without window focus), trail, spotlight, CRT, flash over the middle area; used by `work`.
 
 ## win.blood and native/

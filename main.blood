@@ -876,7 +876,7 @@ fn account_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let open = entered(app.fx, 0u64)
     let page = v.style(ui.Style { scale: 0.95 + 0.05 * open, anchor_x: 0.0, anchor_y: 0.0, opacity: open, bg: .Some(ink(p.bg)), border: .Some(ink(p.accent)), border_w: 1.0, color: .Some(ink(p.text)), font: mono, clip_children: true, fade_enter: true })
     let head = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.accent)), font: mono })
-    let card = v.style(ui.Style { bg: .Some(ink(p.surface)), border: .Some(ink(mix(p.surface, p.text, 18u32))), border_w: 1.0, color: .Some(ink(p.text)), font: mono })
+    let card = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(mix(p.surface, p.text, 5u32))), border: .Some(ink(mix(p.surface, p.accent, 22u32))), border_w: 1.0, color: .Some(ink(p.text)), font: mono, animate: true })
     let muted = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono })
     let btn = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.accent)), color: .Some(ink(p.muted)), hover_color: .Some(ink(p.bg)), pressed_opacity: .Some(0.6), font: mono, animate: true })
     let card_w = clamp_to(w - 48.0, 260.0, 560.0)
@@ -921,7 +921,7 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let open = entered(app.fx, 0u64)
     let page = v.style(ui.Style { scale: 0.98 + 0.02 * open, anchor_x: 0.0, anchor_y: 0.0, opacity: open, bg: .Some(ink(p.bg)), border: .Some(ink(p.accent)), border_w: 1.0, color: .Some(ink(p.text)), font: mono, clip_children: true, fade_enter: true })
     let head = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.accent)), font: mono })
-    let card = v.style(ui.Style { bg: .Some(ink(p.surface)), border: .Some(ink(mix(p.surface, p.text, 18u32))), border_w: 1.0, color: .Some(ink(p.text)), font: mono })
+    let card = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(mix(p.surface, p.text, 5u32))), border: .Some(ink(mix(p.surface, p.accent, if app.set_query.len() > 0u64 { 55u32 } else { 22u32 }))), border_w: 1.0, color: .Some(ink(p.text)), font: mono, animate: true })
     let muted = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono })
     let btn = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.accent)), color: .Some(ink(p.muted)), hover_color: .Some(ink(p.bg)), pressed_opacity: .Some(0.6), font: mono, animate: true })
     let wide = w >= 660.0
@@ -951,6 +951,7 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                 v.text("t", "close", btn)
             }
         }
+        accent_edge(mut v, w, open, p.accent)
         v.scroll("set_body", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, pad: ui.Insets.xy(24.0, 16.0), gap: 16.0 }) { mut v =>
             v.row("set_grid", ui.Box { w: ui.Sizing.Fill, gap: 16.0 }) { mut v =>
                 v.col("left_col", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, gap: 16.0 }) { mut v =>
@@ -1020,8 +1021,8 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                         }
                         v.col("updates_card_n", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 10.0), gap: 8.0 }) { mut v =>
                             v.text("lbl", "  updates  (v${APP_VERSION})", muted)
-                            solid_btn(app, mut v, "upd_btn_n", "↑ update & install", row_w, p.accent, on_color(p.accent), .AutoUpdate)
-                            solid_btn(app, mut v, "gh_btn_n", "↗ open github", row_w, mix(p.surface, p.text, 18u32), p.text, .OpenRepo)
+                            solid_btn(app, mut v, "upd_btn_n", "↑ update & install", row_w, p.accent, on_color(p.accent), .AutoUpdate, 1u64)
+                            solid_btn(app, mut v, "gh_btn_n", "↗ open github", row_w, mix(p.surface, p.text, 18u32), p.text, .OpenRepo, 2u64)
                         }
                     }
                 }
@@ -1049,8 +1050,8 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                         }
                         v.col("updates_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 10.0), gap: 8.0 }) { mut v =>
                             v.text("lbl", "  updates  (v${APP_VERSION})", muted)
-                            solid_btn(app, mut v, "upd_btn", "↑ update & install", row_w, p.accent, on_color(p.accent), .AutoUpdate)
-                            solid_btn(app, mut v, "gh_btn", "↗ open github", row_w, mix(p.surface, p.text, 18u32), p.text, .OpenRepo)
+                            solid_btn(app, mut v, "upd_btn", "↑ update & install", row_w, p.accent, on_color(p.accent), .AutoUpdate, 1u64)
+                            solid_btn(app, mut v, "gh_btn", "↗ open github", row_w, mix(p.surface, p.text, 18u32), p.text, .OpenRepo, 2u64)
                         }
                     }
                 }
@@ -1066,6 +1067,9 @@ fn fade_slider(app: App, mut v: ui.View<Msg>, w: f32) {
     let st = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.text)), font: mono, clip_children: true })
     let track = v.style(ui.Style { bg: .Some(ink(mix(p.surface, p.text, 18u32))), clip_children: true })
     let fill = v.style(ui.Style { bg: .Some(ink(p.accent)) })
+    let knob_w = 10.0 * knob_stretch(app.fx)
+    let knob_st = v.style(ui.Style { bg: .Some(ink(p.text)), border: .Some(ink(p.accent)), border_w: 1.0 })
+    let fill_w = 140.0 * app.cmd_fade_pct.to_f32() / 100.0
     v.row("cfade_sl", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: 24.0 }, style: st, align: ui.Align.Center, pad: ui.Insets.xy(10.0, 0.0), gap: 8.0 }) { mut v =>
         labelled(mut v, "> fade intensity", st)
         v.row("track", ui.Box { w: ui.Sizing.Fixed { pt: 140.0 }, h: ui.Sizing.Fixed { pt: 24.0 }, align: ui.Align.Center }) { mut v =>
@@ -1074,18 +1078,20 @@ fn fade_slider(app: App, mut v: ui.View<Msg>, w: f32) {
                 let part = if at < 0.0 { 0.0 } else if at > 1.0 { 1.0 } else { at }
                 .Some(Msg.CmdFadeIntensity((part * 100.0 + 0.5).to_u64()))
             })
-            v.row("bar", ui.Box { w: ui.Sizing.Fixed { pt: 140.0 }, h: ui.Sizing.Fixed { pt: 8.0 }, style: track }) { mut v =>
-                v.rect("on", ui.Box { w: ui.Sizing.Fixed { pt: 140.0 * app.cmd_fade_pct.to_f32() / 100.0 }, h: ui.Sizing.Fixed { pt: 8.0 }, style: fill })
+            v.row("bar", ui.Box { w: ui.Sizing.Fixed { pt: 140.0 }, h: ui.Sizing.Fixed { pt: 8.0 }, style: track, align: ui.Align.Center }) { mut v =>
+                v.rect("on", ui.Box { w: ui.Sizing.Fixed { pt: clamp_to(fill_w, 0.0, 140.0) }, h: ui.Sizing.Fixed { pt: 8.0 }, style: fill })
+                v.rect("knob", ui.Box { w: ui.Sizing.Fixed { pt: knob_w }, h: ui.Sizing.Fixed { pt: 12.0 }, style: knob_st })
             }
         }
         v.text("n", "${app.cmd_fade_pct}%", st)
     }
 }
 
-/// A solid action button inside Settings cards.
-fn solid_btn(app: App, mut v: ui.View<Msg>, key: str, label: str, w: f32, bg_rgb: u32, fg_rgb: u32, msg: Msg) {
+/// A solid action button inside Settings cards (scales to 0.97 on press).
+fn solid_btn(app: App, mut v: ui.View<Msg>, key: str, label: str, w: f32, bg_rgb: u32, fg_rgb: u32, msg: Msg, btn_id: u64) {
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
-    let st = v.style(ui.Style { bg: .Some(ink(bg_rgb)), hover_bg: .Some(ink(mix(bg_rgb, 0xFFFFFFu32, 16u32))), color: .Some(ink(fg_rgb)), pressed_opacity: .Some(0.75), font: mono, animate: true, clip_children: true })
+    let sc = press_scale(app.fx, btn_id)
+    let st = v.style(ui.Style { scale: sc, bg: .Some(ink(bg_rgb)), hover_bg: .Some(ink(mix(bg_rgb, 0xFFFFFFu32, 16u32))), color: .Some(ink(fg_rgb)), pressed_opacity: .Some(0.75), font: mono, animate: true, clip_children: true })
     v.row(key, ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: 30.0 }, style: st, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
         v.on_click(msg)
         v.text("t", label, st)
@@ -1103,6 +1109,9 @@ fn opacity_slider(app: App, mut v: ui.View<Msg>, w: f32) {
     let st = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.text)), font: mono, clip_children: true })
     let track = v.style(ui.Style { bg: .Some(ink(mix(p.surface, p.text, 18u32))), clip_children: true })
     let fill = v.style(ui.Style { bg: .Some(ink(p.accent)) })
+    let knob_w = 10.0 * knob_stretch(app.fx)
+    let knob_st = v.style(ui.Style { bg: .Some(ink(p.text)), border: .Some(ink(p.accent)), border_w: 1.0 })
+    let fill_w = 160.0 * app.bg_opacity.to_f32() / 60.0
     v.row("bg_op", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: 24.0 }, style: st, align: ui.Align.Center, pad: ui.Insets.xy(10.0, 0.0), gap: 8.0 }) { mut v =>
         labelled(mut v, "> wallpaper opacity", st)
         v.row("track", ui.Box { w: ui.Sizing.Fixed { pt: 160.0 }, h: ui.Sizing.Fixed { pt: 24.0 }, align: ui.Align.Center }) { mut v =>
@@ -1111,8 +1120,9 @@ fn opacity_slider(app: App, mut v: ui.View<Msg>, w: f32) {
                 let part = if at < 0.0 { 0.0 } else if at > 1.0 { 1.0 } else { at }
                 .Some(Msg.BgOpacity((part * 60.0 + 0.5).to_u64()))
             })
-            v.row("bar", ui.Box { w: ui.Sizing.Fixed { pt: 160.0 }, h: ui.Sizing.Fixed { pt: 8.0 }, style: track }) { mut v =>
-                v.rect("on", ui.Box { w: ui.Sizing.Fixed { pt: 160.0 * app.bg_opacity.to_f32() / 60.0 }, h: ui.Sizing.Fixed { pt: 8.0 }, style: fill })
+            v.row("bar", ui.Box { w: ui.Sizing.Fixed { pt: 160.0 }, h: ui.Sizing.Fixed { pt: 8.0 }, style: track, align: ui.Align.Center }) { mut v =>
+                v.rect("on", ui.Box { w: ui.Sizing.Fixed { pt: clamp_to(fill_w, 0.0, 160.0) }, h: ui.Sizing.Fixed { pt: 8.0 }, style: fill })
+                v.rect("knob", ui.Box { w: ui.Sizing.Fixed { pt: knob_w }, h: ui.Sizing.Fixed { pt: 12.0 }, style: knob_st })
             }
         }
         v.text("n", "${app.bg_opacity}%", st)
@@ -2294,10 +2304,14 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
             app.dirty = true
         }
         .AutoUpdate => {
+            app.fx.press_ns = now
+            app.fx.press_id = 1u64
             app.update_req = true
             app.notice = "checking github for updates..."
         }
         .OpenRepo => {
+            app.fx.press_ns = now
+            app.fx.press_id = 2u64
             app.open_url = REPO_URL
             app.notice = "opened github repository"
         }
@@ -2310,6 +2324,7 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
         .Inspector => return run_command(mut app, mut shells, .Inspector, now, mut actions, mut sh),
         .ZoomPane => return run_command(mut app, mut shells, .ZoomPane, now, mut actions, mut sh),
         .BgOpacity(percent) => {
+            app.fx.knob_ns = now
             let old = app.bg_opacity
             app.bg_opacity = opacity(percent)
             if (old == 0u64 && app.bg_opacity > 0u64 && app.bg_path.len() > 0u64 && app.bg_id.is_none()) || (old > 0u64 && app.bg_opacity == 0u64 && !app.bg_id.is_none()) {
@@ -2317,6 +2332,7 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
             }
         }
         .CmdFadeIntensity(percent) => {
+            app.fx.knob_ns = now
             app.cmd_fade_pct = if percent > 100u64 { 100u64 } else { percent }
         }
         .BgClear => {

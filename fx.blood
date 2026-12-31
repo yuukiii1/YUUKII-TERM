@@ -27,13 +27,45 @@ pub struct Fx {
     mouse_x: f32, mouse_y: f32,
     flash_ns: u64,
     typed_ns: u64,
-    /// A menu or question opened; a success to confirm.
+    /// A menu or question opened; a success to confirm; slider knob move; button press.
     menu_ns: u64,
     ok_ns: u64,
+    knob_ns: u64,
+    press_ns: u64,
+    press_id: u64,
 }
 
 pub fn Fx.new() -> Fx {
-    Fx { now: 0u64, from_x: 0.0, from_y: 0.0, to_x: 0.0, to_y: 0.0, moved_ns: 0u64, glide_x: 0.0, glide_y: 0.0, glide_ns: 0u64, mouse_x: 0.0, mouse_y: 0.0, flash_ns: 0u64, typed_ns: 0u64, menu_ns: 0u64, ok_ns: 0u64 }
+    Fx { now: 0u64, from_x: 0.0, from_y: 0.0, to_x: 0.0, to_y: 0.0, moved_ns: 0u64, glide_x: 0.0, glide_y: 0.0, glide_ns: 0u64, mouse_x: 0.0, mouse_y: 0.0, flash_ns: 0u64, typed_ns: 0u64, menu_ns: 0u64, ok_ns: 0u64, knob_ns: 0u64, press_ns: 0u64, press_id: 0u64 }
+}
+
+/// Moving slider knob stretches 12% while active and settles cleanly with ease-out.
+pub fn knob_stretch(fx: Fx) -> f32 {
+    match phase(fx.now, fx.knob_ns, 160_000_000u64) {
+        .Some(p) => 1.0 + 0.12 * (1.0 - p) * (1.0 - p),
+        .None => 1.0,
+    }
+}
+
+/// Action button scales to 0.97 on press and eases smoothly back to 1.0 (no bounce).
+pub fn press_scale(fx: Fx, id: u64) -> f32 {
+    if id == 0u64 || fx.press_id != id { return 1.0 }
+    match phase(fx.now, fx.press_ns, 150_000_000u64) {
+        .Some(p) => {
+            let e = (1.0 - p) * (1.0 - p)
+            1.0 - 0.03 * e
+        }
+        .None => 1.0,
+    }
+}
+
+/// Animated top accent edge sweep (2 pt) plus a soft colored shadow underneath.
+fn accent_edge<Msg>(mut v: ui.View<Msg>, w: f32, open: f32, accent: u32) {
+    let sweep = w * (if open < 0.0 { 0.0 } else if open > 1.0 { 1.0 } else { open })
+    v.col("acc_edge", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: 3.0 } }) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, sweep, 1.5), fill: ui.Color.from_rgb(accent, 0.85 * open) })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 1.5, sweep, 1.5), fill: ui.Color.from_rgb(accent, 0.18 * open) })
+    }
 }
 
 /// The age of an event as 0 to 1, or `.None` when it is over or never was.
@@ -136,6 +168,8 @@ pub fn shake(fx: Fx) -> f32 {
 pub fn animating(fx: Fx, effects: u64) -> bool {
     (fx.menu_ns > 0u64 && fx.now - fx.menu_ns < 600_000_000u64)
         || phase(fx.now, fx.ok_ns, FLASH_NS) is .Some(_)
+        || phase(fx.now, fx.knob_ns, 160_000_000u64) is .Some(_)
+        || phase(fx.now, fx.press_ns, 150_000_000u64) is .Some(_)
         || phase(fx.now, fx.moved_ns, TRAIL_NS) is .Some(_)
         || phase(fx.now, fx.glide_ns, GLIDE_NS) is .Some(_)
         || phase(fx.now, fx.flash_ns, FLASH_NS) is .Some(_)

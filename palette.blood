@@ -120,6 +120,7 @@ fn palette_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let top = if app.pal_at >= rows { app.pal_at - rows + 1u64 } else { 0u64 }
     v.col("palette", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: page, align: ui.Align.Center, pad: ui.Insets.xy(0.0, 24.0) }) { mut v =>
         v.col("pal_card", ui.Box { w: ui.Sizing.Fixed { pt: card_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+            accent_edge(mut v, card_w - 16.0, open, p.accent)
             v.text("title", "  command palette", head)
             let typed = if app.pal_text.len() > 0u64 { "  > ${app.pal_text}_" } else { "  > _  Search commands... (Enter run, Esc close)" }
             v.row("query:${typed}", ui.Box { w: ui.Sizing.Fixed { pt: card_w - 16.0 }, h: ui.Sizing.Fixed { pt: 28.0 }, align: ui.Align.Center }) { mut v =>
