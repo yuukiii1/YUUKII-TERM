@@ -88,6 +88,10 @@ These parts were designed and written specifically for Yuukii rather than copied
 - **Scoped process-tree telemetry.** `C: R: G: S:` in the top bar counts CPU, RAM, GPU, and read/write speed **only** for Yuukii and its child shells — not the whole PC.
 - **Single-grid square-dot brand.** The `雪` mark, wordmark, app icon, start screen animation, and optional 3D-spinning ASCII `fast_fetch` logo are all generated from one grid in `docs/brand/make.py`.
 - **Direct3D HLSL effects.** Custom shaders drive the gliding cursor, cursor trail, soft blink, spotlight, dim side cells, CRT scanlines, bell flash, and screen shake.
+- **Cross-shell `ls` / `lsi` navigator.** Arrow-key folder browser across `pwsh`, `cmd`, `bash`, and `wsl` — press `Shift+Enter` to enter a folder, open `.txt` files right in the code panel, or run/open any app or script.
+- **SSH & Tunnels tab + Broadcast + Snippets.** Dedicated `ssh` tab between `account` and `settings` auto-reads `~/.ssh/config` and `tunnels.json` (`rdp` via `mstsc.exe`, `ssh -L/-R`, `cloudflared`). Press `Ctrl+Shift+Y` to broadcast input across split panes. Use `snippets.json` (`{dir}`, `{branch}`, `{file}`) from `Ctrl+Shift+P`.
+- **Security & output flood guard.** OSC 8 link preview/confirm, ClickFix suspicious-paste warnings, and a `64 KB`/frame PTY byte cap keep `Ctrl+C` instant.
+- **Self-hosted E2EE sync & mobile/Linux web remote.** Optional `sync/server.py` (Docker-ready ciphertext store) with client AES-256-CBC push/pull and `sync/mobile-remote.py` token-gated web console.
 - **Bespoke native Win32 installer.** No Inno Setup dialog and no WebView2 download — `installer/windows-custom/setup.c` compiles into one self-contained ~4 MB executable with the animated snow mark, embedded payload, live extraction log, `PATH` toggle, and `--uninstall`.
 
 <p align="center"><img src="docs/brand/readme-divider.svg" width="100%" alt="" /></p>

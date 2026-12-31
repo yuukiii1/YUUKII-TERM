@@ -257,10 +257,11 @@ fn parse_snippets(text: str) -> Vec<Snippet> {
             }
             continue
         }
-        if std.text.contains(line, "{") {
+        if std.text.trim(line) == "{" {
             in_obj = true
             name = ""
             cmd = ""
+            continue
         }
         let pair = split(flat_line(line), '=')
         if pair.len() >= 2u64 {
@@ -270,7 +271,7 @@ fn parse_snippets(text: str) -> Vec<Snippet> {
             if k == "name" { name = v }
             else if k == "cmd" { cmd = v }
         }
-        if std.text.contains(line, "}") && in_obj {
+        if std.text.trim(line) == "}" && in_obj {
             in_obj = false
             if name.len() > 0u64 && cmd.len() > 0u64 && out.len() < 64u64 {
                 out.push(Snippet { name: name.clone(), cmd: cmd.clone() })
@@ -341,11 +342,12 @@ fn parse_tunnels(text: str) -> Vec<Tunnel> {
     for raw in split(text, '\n') {
         let line = plain_line(raw)
         if line.len() == 0u64 { continue }
-        if std.text.contains(line, "{") {
+        if std.text.trim(line) == "{" {
             in_obj = true
             name = ""
             kind = "rdp"
             target = ""
+            continue
         }
         let pair = split(flat_line(line), '=')
         if pair.len() >= 2u64 {
@@ -356,7 +358,7 @@ fn parse_tunnels(text: str) -> Vec<Tunnel> {
             else if k == "kind" && v.len() > 0u64 { kind = v }
             else if k == "target" { target = v }
         }
-        if std.text.contains(line, "}") && in_obj {
+        if std.text.trim(line) == "}" && in_obj {
             in_obj = false
             if name.len() > 0u64 && target.len() > 0u64 && out.len() < 32u64 {
                 out.push(Tunnel { name: name.clone(), kind: kind.clone(), target: target.clone() })
@@ -412,7 +414,7 @@ fn validate_settings_json(text: str) -> str {
 pub const CLAUDE_SETTINGS: str = r#"{"preferredNotifChannel":"terminal_bell"}"#
 
 pub const REPO_URL: str = "https://github.com/yuukiii1/YUUKII-TERM"
-pub const APP_VERSION: str = "0.1.3"
+pub const APP_VERSION: str = "0.1.4"
 
 /// Hidden PowerShell script that checks GitHub Releases for a newer installer, downloads it, and launches it.
 /// Writes its outcome to `%TEMP%\yuukii-update-status.txt` so Yuukii shows it in the bottom notice bar.

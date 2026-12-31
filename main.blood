@@ -41,7 +41,7 @@ struct Pane {
 
 /// What a click outside the work area asks for.
 @derive(Copy, Eq)
-enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), CmdFadeIntensity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose, SetDefault, AutoUpdate, OpenRepo, OpenShadersDir, ReloadShaders, ThemeSync, Inspector, ZoomPane, SetSearch, ClearSearch, ToggleSsh, OpenSsh(u64), RunSnippet(u64), OpenSnippets, ExportVault, ImportVault, Broadcast, OpenTunnels, RunTunnel(u64), E2eePush, E2eePull }
+enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), CmdFadeIntensity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose, SetDefault, AutoUpdate, OpenRepo, OpenShadersDir, ReloadShaders, ThemeSync, Inspector, ZoomPane, SetSearch, ClearSearch, ToggleSsh, OpenSsh(u64), RunSnippet(u64), OpenSnippets, ExportVault, ImportVault, Broadcast, OpenTunnels, RunTunnel(u64), E2eePush, E2eePull, ToggleTunnels, OpenSshConfig }
 
 /// The draw model. The shell sessions are linear, so `draw` cannot hold them: they sit in a separate list at the same index as `panes`.
 struct App {
@@ -236,6 +236,8 @@ bg_opacity: u64,
     paste_warn: str,
     vault_req: u64,
     tunnels: Vec<Tunnel>,
+    tunnels_open: bool,
+    rdp_target: str,
 }
 
 const LIGHT_GREEN: u32 = 0x3FD07Au32
@@ -788,8 +790,10 @@ fn foot(app: App, mut v: ui.View<Msg>, w: f32) {
         }
         v.rect("div_acc", ui.Box { w: ui.Sizing.Fixed { pt: GAP }, h: ui.Sizing.Fixed { pt: FOOT_H - GAP }, style: div })
         foot_button(app, mut v, account, cw, 2u64, app.menu == 2u64, solid)
+        v.rect("div_ssh", ui.Box { w: ui.Sizing.Fixed { pt: GAP }, h: ui.Sizing.Fixed { pt: FOOT_H - GAP }, style: div })
+        foot_button(app, mut v, "ssh", cw, 9u64, app.menu == 9u64, solid)
         v.rect("div_set", ui.Box { w: ui.Sizing.Fixed { pt: GAP }, h: ui.Sizing.Fixed { pt: FOOT_H - GAP }, style: div })
-        foot_button(app, mut v, settings, cw, 3u64, app.menu == 3u64 || app.menu >= 5u64, solid)
+        foot_button(app, mut v, settings, cw, 3u64, app.menu == 3u64 || (app.menu >= 5u64 && app.menu != 9u64), solid)
     }
 }
 
@@ -924,6 +928,72 @@ fn account_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
 fn set_choice(app: App, mut v: ui.View<Msg>, key: str, text: str, w: f32, msg: Msg, n: u64) {
     if app.set_query.len() > 0u64 && !matches(text, app.set_query) { return }
     choice(app, mut v, key, text, w, msg, n)
+}
+
+/// Dedicated SSH & Tunnels tab in the main work area (opened from `ssh` between `account` and `settings`).
+fn ssh_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let p = cur_pal(app)
+    let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
+    let open = entered(app.fx, 0u64)
+    let page = v.style(ui.Style { scale: 0.95 + 0.05 * open, anchor_x: 0.0, anchor_y: 0.0, opacity: open, bg: .Some(ink(p.bg)), border: .Some(ink(p.accent)), border_w: 1.0, color: .Some(ink(p.text)), font: mono, clip_children: true, fade_enter: true })
+    let head = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.accent)), font: mono })
+    let card = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(mix(p.surface, p.text, 5u32))), border: .Some(ink(mix(p.surface, p.accent, 22u32))), border_w: 1.0, color: .Some(ink(p.text)), font: mono, animate: true })
+    let muted = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono })
+    let btn = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.accent)), color: .Some(ink(p.muted)), hover_color: .Some(ink(p.bg)), pressed_opacity: .Some(0.6), font: mono, animate: true })
+    let wide = w >= 660.0
+    let col_w = if wide { (w - 64.0) / 2.0 } else { w - 48.0 }
+    let row_w = col_w - 16.0
+    v.col("ssh_tab", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: page }) { mut v =>
+        v.row("ssh_head", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 36.0 }, style: head, pad: ui.Insets { left: 16.0, top: 7.0, right: 16.0, bottom: 7.0, specified: true }, align: ui.Align.Center, justify: ui.Justify.SpaceBetween }) { mut v =>
+            v.text("title", "ssh & tunnels", head)
+            v.row("close_ssh", ui.Box { w: ui.Sizing.Fixed { pt: 96.0 }, h: ui.Sizing.Fixed { pt: 22.0 }, style: btn, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                v.on_click(.Section(0u64))
+                v.text("t", "close", btn)
+            }
+        }
+        accent_edge(mut v, w, open, p.accent)
+        v.scroll("ssh_body", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, pad: ui.Insets.xy(24.0, 16.0), gap: 16.0 }) { mut v =>
+            v.row("ssh_grid", ui.Box { w: ui.Sizing.Fill, gap: 16.0 }) { mut v =>
+                v.col("ssh_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+                    v.text("lbl", "  ssh servers  (~/.ssh/config)", muted)
+                    if app.ssh_hosts.len() == 0u64 {
+                        v.text("empty", "  no Host entries found", muted)
+                    } else {
+                        for i in 0u64..app.ssh_hosts.len() {
+                            choice(app, mut v, "ts${i}", "⌥ ${app.ssh_hosts[i]}", row_w, .OpenSsh(i), i)
+                        }
+                    }
+                    choice(app, mut v, "edit_ssh", "> edit ~/.ssh/config", row_w, .OpenSshConfig, app.ssh_hosts.len())
+                }
+                if wide {
+                    v.col("tun_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+                        v.text("lbl", "  rdp & nat tunnels  (tunnels.json)", muted)
+                        if app.tunnels.len() == 0u64 {
+                            v.text("empty", "  no tunnels configured", muted)
+                        } else {
+                            for i in 0u64..app.tunnels.len() {
+                                choice(app, mut v, "tt${i}", "↗ ${app.tunnels[i].name}  (${app.tunnels[i].kind})", row_w, .RunTunnel(i), i)
+                            }
+                        }
+                        choice(app, mut v, "edit_tun", "> edit tunnels.json", row_w, .OpenTunnels, app.tunnels.len())
+                    }
+                }
+            }
+            if !wide {
+                v.col("tun_card_n", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+                    v.text("lbl", "  rdp & nat tunnels  (tunnels.json)", muted)
+                    if app.tunnels.len() == 0u64 {
+                        v.text("empty", "  no tunnels configured", muted)
+                    } else {
+                        for i in 0u64..app.tunnels.len() {
+                            choice(app, mut v, "ttn${i}", "↗ ${app.tunnels[i].name}  (${app.tunnels[i].kind})", row_w, .RunTunnel(i), i)
+                        }
+                    }
+                    choice(app, mut v, "edit_tun_n", "> edit tunnels.json", row_w, .OpenTunnels, app.tunnels.len())
+                }
+            }
+        }
+    }
 }
 
 /// Dedicated Settings tab in the main work area (general, appearance, effects, google mono fonts).
@@ -1643,6 +1713,17 @@ fn draw(app: App, mut v: ui.View<Msg>) {
                             }
                         }
                     }
+                    if app.side_on && app.tunnels.len() > 0u64 {
+                        v.row("tun_head", ui.Box { w: ui.Sizing.Fixed { pt: list_w }, h: ui.Sizing.Fixed { pt: 22.0 }, style: quiet, align: ui.Align.Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                            v.on_click(.ToggleTunnels)
+                            v.text("t", if app.tunnels_open { "▾ tunnels (${app.tunnels.len()})" } else { "▸ tunnels (${app.tunnels.len()})" }, quiet)
+                        }
+                        if app.tunnels_open {
+                            for i in 0u64..app.tunnels.len() {
+                                choice(app, mut v, "tun${i}", "↗ ${app.tunnels[i].name}", list_w, .RunTunnel(i), i)
+                            }
+                        }
+                    }
                 }
             }
             if over > 0u64 || app.asking > 0u64 {
@@ -1657,6 +1738,8 @@ fn draw(app: App, mut v: ui.View<Msg>) {
                         palette_tab(app, mut v, pw, ph)
                     } else if over == 2u64 {
                         account_tab(app, mut v, pw, ph)
+                    } else if over == 9u64 {
+                        ssh_tab(app, mut v, pw, ph)
                     } else if over > 0u64 {
                         settings_tab(app, mut v, pw, ph)
                     } else {
@@ -1823,7 +1906,7 @@ fn start_pane(app: App, id: u64, profile: u64, dir: str, mut shells: Vec<ui.term
                 let init = " [ -f \"$$APPDATA/yuukii/nav.sh\" ] && . \"$$APPDATA/yuukii/nav.sh\"; clear\r"
                 try { let _ = session.send(std.bytes.of_str(init).view_of())? } catch { std.sys.IoError { .. } => {} }
             } else if profile == 3u64 {
-                let init = " _ykn=\"$$(wslpath -u \"$$(cmd.exe /c echo %APPDATA% 2>/dev/null | tr -d '\\r')\" 2>/dev/null)/yuukii/nav.sh\"; [ -f \"$$_ykn\" ] && . \"$$_ykn\"; clear\r"
+                let init = " if command -v cmd.exe >/dev/null 2>&1; then _ykn=\"$$(wslpath -u \"$$(cmd.exe /c echo %APPDATA% 2>/dev/null | tr -d '\\r')\" 2>/dev/null)/yuukii/nav.sh\"; [ -f \"$$_ykn\" ] && . \"$$_ykn\"; fi; clear\r"
                 try { let _ = session.send(std.bytes.of_str(init).view_of())? } catch { std.sys.IoError { .. } => {} }
             }
             shells.push(move session)
@@ -2277,7 +2360,7 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
                 let tn = app.tunnels[i].clone()
                 if tn.kind == "rdp" {
                     app.notice = "launching rdp: ${tn.target}"
-                    let _ = Native.yk_open_path(std.bytes.of_str("rdp://${tn.target}").view_of())
+                    app.rdp_target = tn.target.clone()
                 } else {
                     let dir = match find(app, app.layout.focused()) { .Some(fk) => app.panes[fk].cwd.clone(), .None => app.user_home.clone() }
                     let id = app.layout.add()
@@ -2311,6 +2394,16 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
         .ToggleSsh => {
             app.ssh_open = !app.ssh_open
             app.dirty = true
+        }
+        .ToggleTunnels => {
+            app.tunnels_open = !app.tunnels_open
+            app.dirty = true
+        }
+        .OpenSshConfig => {
+            let cfg = "${app.user_home}\\.ssh\\config"
+            if app.user_home.len() > 0u64 {
+                let _ = Native.yk_open_path(std.bytes.of_str(cfg).view_of())
+            }
         }
         .OpenSsh(i) => {
             if i < app.ssh_hosts.len() {
@@ -2638,8 +2731,14 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
     while open {
         let now = std.sys.Clock.now()
         let got = false
+        let frame_bytes: u64 = 0u64
         let ended: Vec<u64> = Vec.new<u64>()
         for k in 0u64..app.panes.len() {
+            if frame_bytes >= 65536u64 {
+                got = true
+                if !app.panes[k].streaming { app.panes[k].streaming = true; app.dirty = true }
+                continue
+            }
             rx.clear()
             try {
                 if shells[k].poll_read(mut rx)? is .Eof { ended.push(app.panes[k].id) }
@@ -2649,6 +2748,7 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             if shells[k].try_wait() is .Some(_) && rx.len() == 0u64 { ended.push(app.panes[k].id) }
             if rx.len() > 0u64 {
                 got = true
+                frame_bytes += rx.len()
                 last_output = now
                 last_data = now
                 // Output flood protection: mark pane as streaming on heavy chunks so Ctrl+C stays responsive.
@@ -3401,6 +3501,10 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             }
             helper(mut helpers, "powershell.exe", ["-NoProfile", "-NoLogo", "-ExecutionPolicy", "Bypass", "-Command", UPDATE_SCRIPT])
         }
+        if app.rdp_target.len() > 0u64 {
+            helper(mut helpers, "mstsc.exe", ["/v:${app.rdp_target.clone()}"])
+            app.rdp_target = ""
+        }
         if app.vault_req > 0u64 {
             let mode = app.vault_req
             app.vault_req = 0u64
@@ -3837,6 +3941,8 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         paste_warn: "",
         vault_req: 0u64,
         tunnels: Vec.new<Tunnel>(),
+        tunnels_open: true,
+        rdp_target: "",
     }
     app.code = code_view_sb(app, 1u64, 1u64, 0u64)
     let shells: Vec<ui.terminal.LocalSession> = Vec.new<ui.terminal.LocalSession>()

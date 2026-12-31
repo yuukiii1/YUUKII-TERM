@@ -63,6 +63,7 @@ fn commands(app: App, query: str) -> Vec<Act> {
     act(mut l, query, "jump to waiting pane", "", .Waiting)
     act(mut l, query, "open settings", "", .Section(3u64))
     act(mut l, query, "open account", "", .Section(2u64))
+    act(mut l, query, "open ssh & tunnels", "", .Section(9u64))
     act(mut l, query, "browse themes", "", .Themes)
     act(mut l, query, "open themes/", "", .OpenThemesDir)
     act(mut l, query, "open shaders/", "", .OpenShadersDir)
