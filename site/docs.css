@@ -661,3 +661,124 @@ pre.d-pre {
   html { scroll-behavior: auto; }
   * { transition: none !important; animation: none !important; }
 }
+
+/* ==========================================================================
+   Docs Craft Layer — shrinking sticky bar, floating jump pill, 20% shorter
+   exits, tabular slashed zeros, press scale 0.97, colored ambient shadows.
+   ========================================================================== */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --t-drop: 150ms;
+  --t-enter: 200ms;
+  --t-exit: 160ms;
+  --t-stagger: 30ms;
+}
+
+body.yk-docs {
+  background:
+    radial-gradient(960px 380px at 50% -180px, color-mix(in srgb, var(--flake) 8%, transparent), transparent 72%),
+    var(--ink);
+  font-variant-numeric: tabular-nums slashed-zero;
+  hanging-punctuation: first last;
+}
+
+/* Scrollbar stability — no jumping page */
+html, .d-side { scrollbar-gutter: stable; }
+
+/* Shrinking sticky header on scroll + animated edge sweep */
+.d-bar {
+  transition: height var(--t-drop) var(--ease-in-out), box-shadow var(--t-drop) var(--ease-out);
+}
+.d-bar.scrolled {
+  height: 38px;
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--flake) 10%, #000000);
+}
+.d-bar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--flake) 65%, transparent), transparent);
+  pointer-events: none;
+}
+
+/* Buttons on one line + press scale 0.97 */
+.d-bar-link, .dir-btn, .faq-cat, .d-dir-toggle, .d-dir-cat-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    transform var(--t-drop) var(--ease-out),
+    background var(--t-drop) var(--ease-out),
+    border-color var(--t-drop) var(--ease-out),
+    color var(--t-drop) var(--ease-out);
+}
+.d-bar-link:active, .dir-btn:active, .faq-cat:active, .d-dir-toggle:active {
+  transform: scale(0.97);
+}
+
+/* Readable micro labels */
+.d-side-title, .d-stat-lbl, .d-card-k, .df-field h5, .faq-q-cat {
+  font-size: 12px;
+}
+
+/* Uniform card heights + soft hover lift */
+.d-card {
+  height: 100%;
+  transition: border-color var(--t-drop) var(--ease-out), transform var(--t-drop) var(--ease-out), box-shadow var(--t-drop) var(--ease-out);
+}
+.d-card:hover {
+  border-color: color-mix(in srgb, var(--flake) 48%, var(--line));
+  box-shadow: 0 14px 34px color-mix(in srgb, var(--ink) 72%, #000000);
+  transform: translateY(-1px);
+}
+
+/* Floating quick-nav pill */
+.d-float-pill {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--panel);
+  border: 1px solid var(--line-bright);
+  padding: 4px;
+  box-shadow: 0 16px 40px color-mix(in srgb, var(--flake) 16%, #000000);
+  opacity: 0;
+  transform: translateY(10px) scale(0.96);
+  pointer-events: none;
+  transition: opacity var(--t-exit) var(--ease-out), transform var(--t-exit) var(--ease-out);
+}
+.d-float-pill.show {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  transition: opacity var(--t-drop) var(--ease-out), transform var(--t-drop) var(--ease-out);
+}
+.d-float-pill a {
+  padding: 5px 10px;
+  font-size: 12px;
+  color: var(--frost);
+  white-space: nowrap;
+}
+.d-float-pill a:hover { background: var(--hover); color: var(--snow); text-decoration: none; }
+.d-float-pill a:active { transform: scale(0.97); }
+
+/* Accordion open animation */
+.dir-group[open] > .dir-group-body,
+.dir-file[open] > .df-body,
+.faq-item[open] > .faq-ans {
+  animation: docs-reveal var(--t-drop) var(--ease-out) both;
+}
+@keyframes docs-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 640px) {
+  .d-float-pill { right: 12px; bottom: 12px; }
+}

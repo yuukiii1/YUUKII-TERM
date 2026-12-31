@@ -520,13 +520,61 @@ function run(raw) {
   asked.textContent = typed;
   const ans = document.createElement('div');
   if (key) ans.innerHTML = commands[key][1](arg);
-  else { ans.className = 'bad'; ans.textContent = `${typed}: unknown command. Type help.`; }
+  else { ans.className = 'bad'; ans.textContent = `Unknown command "${typed}". Check spelling or run "help" to list every command.`; }
   entry.append(asked, ans);
+  entry.querySelectorAll('.cmp-card').forEach((c, idx) => c.style.setProperty('--i', Math.min(idx, 12)));
   out.append(entry);
+  if (key === 'theme') {
+    const badge = document.getElementById('btn-palette');
+    if (badge) { badge.classList.remove('ok-pulse'); void badge.offsetWidth; badge.classList.add('ok-pulse'); }
+  }
   entry.scrollIntoView({ block: 'end' });
 }
 
 document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); run(input.value); input.value = ''; });
+
+// Shared-element sliding indicator rail for sidebar tabs (stretches 12% in transit).
+const sidebarEl = document.getElementById('sidebar');
+const rail = document.createElement('span');
+rail.className = 'tab-rail';
+rail.setAttribute('aria-hidden', 'true');
+rail.style.opacity = '0';
+sidebarEl.appendChild(rail);
+let railTimer = 0;
+function moveRail(btn) {
+  if (!btn || reduced) return;
+  const y = btn.offsetTop;
+  rail.style.opacity = '1';
+  rail.style.height = btn.offsetHeight + 'px';
+  rail.style.setProperty('--rail-y', y + 'px');
+  rail.classList.add('moving');
+  rail.style.transform = `translateY(${y}px) scaleY(1.12)`;
+  clearTimeout(railTimer);
+  railTimer = setTimeout(() => {
+    rail.classList.remove('moving');
+    rail.style.transform = `translateY(${y}px) scaleY(1)`;
+  }, 190);
+}
+
+// Swipe left/right between navigation tabs on touch devices.
+const NAV_ORDER = [...document.querySelectorAll('.tab[data-nav]')].map(b => b.dataset.nav);
+let swipeX = 0, swipeY = 0;
+document.getElementById('screen').addEventListener('touchstart', e => {
+  if (e.touches.length === 1) { swipeX = e.touches[0].clientX; swipeY = e.touches[0].clientY; }
+}, { passive: true });
+document.getElementById('screen').addEventListener('touchend', e => {
+  if (!e.changedTouches.length) return;
+  const dx = e.changedTouches[0].clientX - swipeX;
+  const dy = e.changedTouches[0].clientY - swipeY;
+  if (Math.abs(dx) < 70 || Math.abs(dy) > 48) return;
+  const cur = document.querySelector('.tab.active');
+  const idx = cur ? NAV_ORDER.indexOf(cur.dataset.nav) : -1;
+  const next = dx < 0 ? idx + 1 : idx - 1;
+  if (next >= 0 && next < NAV_ORDER.length) {
+    const target = document.querySelector(`.tab[data-nav="${NAV_ORDER[next]}"]`);
+    if (target) target.click();
+  }
+}, { passive: true });
 
 document.addEventListener('click', e => {
   const nav = e.target.closest('[data-nav]');
@@ -535,7 +583,7 @@ document.addEventListener('click', e => {
     document.querySelectorAll('.tab').forEach(t => {
       const on = t.dataset.nav === cmd;
       t.classList.toggle('active', on);
-      if (on) t.setAttribute('aria-current', 'page');
+      if (on) { t.setAttribute('aria-current', 'page'); moveRail(t); }
       else t.removeAttribute('aria-current');
     });
     document.getElementById('pane-title').textContent = `yuukii — ${cmd.toUpperCase()}`;
@@ -569,7 +617,7 @@ function renderPalette(q) {
     ...Object.keys(THEMES).map(n => ({ label: `theme ${n}`, desc: 'switch colors live', run: `theme ${n}` })),
   ].filter(i => !low || i.label.includes(low) || i.desc.includes(low));
   palList.innerHTML = items.map((i, idx) =>
-    `<button type="button" class="pal-item${idx === 0 ? ' sel' : ''}" data-run="${i.run}">${i.label}<span>${i.desc}</span></button>`
+    `<button type="button" class="pal-item${idx === 0 ? ' sel' : ''}" style="--i:${Math.min(idx, 10)}" data-run="${i.run}">${i.label}<span>${i.desc}</span></button>`
   ).join('');
 }
 function openPalette() { palette.classList.add('open'); palIn.value = ''; renderPalette(''); palIn.focus(); }

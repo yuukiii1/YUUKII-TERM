@@ -1368,6 +1368,13 @@ python site/build.py                            # rebuild site + docs.html</pre>
   </main>
 </div>
 
+<nav class="d-float-pill" id="float-pill" aria-label="Quick jump">
+  <a href="#overview">Top</a>
+  <a href="#blood-limits">Blood</a>
+  <a href="#directory">Directory</a>
+  <a href="#faq">FAQ</a>
+</nav>
+
 <script>
 (() => {{
   const sidebar = document.getElementById('sidebar');
@@ -1500,7 +1507,15 @@ python site/build.py                            # rebuild site + docs.html</pre>
     }}
   }});
 
-  // Highlight active sidebar link on scroll
+  // Highlight active sidebar link on scroll + shrinking sticky header + floating pill
+  const topBar = document.querySelector('.d-bar');
+  const floatPill = document.getElementById('float-pill');
+  window.addEventListener('scroll', () => {{
+    const y = window.scrollY;
+    if (topBar) topBar.classList.toggle('scrolled', y > 40);
+    if (floatPill) floatPill.classList.toggle('show', y > 320);
+  }}, {{ passive: true }});
+
   const navLinks = [...document.querySelectorAll('.d-side a[href^="#"]')].filter(a => !a.dataset.jumpFile);
   const sections = navLinks.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
   const io = new IntersectionObserver(entries => {{

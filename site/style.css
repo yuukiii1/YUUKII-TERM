@@ -439,3 +439,260 @@ body.docs th { background: var(--panel); }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ==========================================================================
+   Yuukii Craft Layer — Interface Craft (Josh Puckett), Emil Kowalski,
+   and Jakub Krehel principles. Zero bounce on everyday UI, 20% shorter exits,
+   exact 60-30-10 neutral grey discipline, WCAG AA readability, reduced motion.
+   ========================================================================== */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --t-drop: 150ms;
+  --t-enter: 200ms;
+  --t-exit: 160ms; /* 20% shorter than entrance */
+  --t-stagger: 30ms;
+  --shadow-accent: 0 22px 54px color-mix(in srgb, var(--flake) 14%, #000000);
+  --shadow-panel: 0 12px 32px color-mix(in srgb, var(--ink) 72%, #000000);
+}
+
+html, body {
+  overflow-x: hidden;
+  font-variant-numeric: tabular-nums slashed-zero;
+  hanging-punctuation: first last;
+  scroll-behavior: smooth;
+}
+
+/* Soft ambient top gradient (60-30-10 restraint) */
+body.term {
+  background:
+    radial-gradient(920px 360px at 50% -140px, color-mix(in srgb, var(--flake) 7%, transparent), transparent 72%),
+    var(--ink);
+}
+
+/* Animated accent edge sweep along the top chrome bar */
+.bar {
+  position: relative;
+  overflow: hidden;
+  transition: height var(--t-drop) var(--ease-in-out), background var(--t-enter) var(--ease-out);
+}
+.bar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--flake) 65%, transparent), transparent);
+  opacity: 0.7;
+  transform-origin: left center;
+  animation: edge-sweep 700ms var(--ease-out) both;
+  pointer-events: none;
+}
+@keyframes edge-sweep {
+  from { transform: scaleX(0); opacity: 0; }
+  to { transform: scaleX(1); opacity: 0.7; }
+}
+
+/* Buttons strictly on one line + scale to 0.97 on press */
+.btn, .dl-solid, .bar button.cell, .bar .name, .bar .win-btn, .theme-chip, .pal-item {
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    transform var(--t-drop) var(--ease-out),
+    background var(--t-drop) var(--ease-out),
+    border-color var(--t-drop) var(--ease-out),
+    color var(--t-drop) var(--ease-out),
+    box-shadow var(--t-drop) var(--ease-out);
+}
+.btn:active, .dl-solid:active, .bar button.cell:active, .bar .name:active, .theme-chip:active, .tab:active {
+  transform: scale(0.97);
+}
+.dl-solid {
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--flake) 22%, transparent);
+}
+.dl-solid:hover {
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--flake) 30%, transparent);
+}
+
+/* Readable micro labels — no thin tiny text */
+.side-sec { font-size: 12px; letter-spacing: 0.06em; }
+.pane-head { font-size: 12.5px; }
+.credit-end { font-size: 12px; }
+.cmp-tag { font-size: 12px; }
+
+/* No jumping page + smooth scroll */
+#screen {
+  scrollbar-gutter: stable;
+  scroll-behavior: smooth;
+  overscroll-behavior: contain;
+}
+
+/* Shared-element sliding active tab indicator in sidebar */
+.sidebar {
+  position: relative;
+  transition: width var(--t-enter) var(--ease-in-out), transform var(--t-enter) var(--ease-out);
+}
+.tab {
+  position: relative;
+  transition:
+    background var(--t-drop) var(--ease-out),
+    color var(--t-drop) var(--ease-out),
+    transform var(--t-drop) var(--ease-out);
+}
+.tab.active {
+  border-left-color: transparent;
+}
+.tab-rail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 3px;
+  height: 42px;
+  background: var(--flake);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--flake) 50%, transparent);
+  pointer-events: none;
+  transform: translateY(0) scaleY(1);
+  transition:
+    transform 220ms var(--ease-in-out),
+    height 180ms var(--ease-in-out),
+    opacity var(--t-drop) var(--ease-out);
+  will-change: transform;
+}
+.tab-rail.moving { transform: translateY(var(--rail-y, 0px)) scaleY(1.12); }
+
+/* Crossfade + subtle blur on tab icons */
+.tab-icon {
+  transition: opacity var(--t-drop) var(--ease-out), filter var(--t-drop) var(--ease-out), transform var(--t-drop) var(--ease-out);
+}
+.tab:hover .tab-icon, .tab.active .tab-icon {
+  filter: blur(0);
+  opacity: 1;
+  transform: scale(1.06);
+}
+.tab:not(.active):not(:hover) .tab-icon {
+  opacity: 0.78;
+}
+
+/* Entry fade & mask reveal + stagger support */
+.entry {
+  animation: entry-in var(--t-enter) var(--ease-out) both;
+}
+@keyframes entry-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+/* Staggered cards and detail rows (30 ms cadence) */
+.cmp-card {
+  height: 100%;
+  transition: border-color var(--t-drop) var(--ease-out), transform var(--t-drop) var(--ease-out), box-shadow var(--t-drop) var(--ease-out);
+  animation: card-in var(--t-enter) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * var(--t-stagger));
+}
+.cmp-card:hover {
+  border-color: color-mix(in srgb, var(--flake) 48%, var(--line));
+  box-shadow: var(--shadow-panel);
+  transform: translateY(-1px);
+}
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Success confirmation pulse */
+.ok-pulse {
+  animation: ok-pulse 420ms var(--ease-out);
+}
+@keyframes ok-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent); }
+  100% { box-shadow: 0 0 0 10px transparent; }
+}
+
+/* Popover palette: starts at 0.95, enters from top trigger, exits 20% shorter */
+#palette {
+  display: flex;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+  transition: opacity var(--t-exit) var(--ease-out), visibility var(--t-exit) var(--ease-out);
+}
+#palette.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity var(--t-drop) var(--ease-out), visibility var(--t-drop) var(--ease-out);
+}
+.pal-box {
+  transform-origin: top center;
+  transform: translateY(-8px) scale(0.95);
+  box-shadow: var(--shadow-accent);
+  transition: transform var(--t-exit) var(--ease-in-out);
+}
+#palette.open .pal-box {
+  transform: translateY(0) scale(1);
+  transition: transform var(--t-drop) var(--ease-out);
+}
+.pal-item {
+  animation: pal-row var(--t-drop) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * var(--t-stagger));
+}
+@keyframes pal-row {
+  from { opacity: 0; transform: translateX(-4px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* Logo cover fade transition (splash -> live workspace) */
+#splash {
+  transition: opacity 320ms var(--ease-out), transform 320ms var(--ease-out), filter 320ms var(--ease-out);
+}
+#splash.hide {
+  opacity: 0;
+  transform: scale(1.02);
+  filter: blur(4px);
+  pointer-events: none;
+}
+
+/* Expanding right diff panel */
+.diff-panel {
+  transition: width var(--t-enter) var(--ease-in-out), background var(--t-drop) var(--ease-out);
+}
+.diff-panel.closed {
+  transition: width var(--t-exit) var(--ease-in-out), background var(--t-drop) var(--ease-out);
+}
+
+/* Typography zoom alignment for headings & previews */
+.entry h2, .entry h3 { letter-spacing: -0.01em; }
+.entry img {
+  transition: transform var(--t-enter) var(--ease-out), border-color var(--t-drop) var(--ease-out);
+}
+.entry img:hover {
+  border-color: var(--flake);
+  transform: scale(1.01);
+}
+
+/* Mobile push-over drawer & swipe target */
+@media (max-width: 900px) {
+  .sidebar.drawer-open {
+    width: min(260px, 82vw);
+    position: fixed;
+    left: 0;
+    top: 42px;
+    bottom: 0;
+    z-index: 70;
+    box-shadow: var(--shadow-accent);
+  }
+  .sidebar.drawer-open .tab-text,
+  .sidebar.drawer-open .side-sec,
+  .sidebar.drawer-open .side-credits,
+  .sidebar.drawer-open .dl-label { display: flex; }
+}
