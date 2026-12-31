@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 230" width="820" height="230" role="img" aria-label="broadcast input to split panes">
+<defs>
+  <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#7AA2F7" stop-opacity="0.0"/>
+    <stop offset="50%" stop-color="#7AA2F7" stop-opacity="0.85"/>
+    <stop offset="100%" stop-color="#7AA2F7" stop-opacity="0.0"/>
+  </linearGradient>
+  <linearGradient id="soft" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#181A1F" stop-opacity="1"/>
+    <stop offset="100%" stop-color="#101114" stop-opacity="1"/>
+  </linearGradient>
+  <filter id="sh" x="-10%" y="-10%" width="120%" height="120%">
+    <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#7AA2F7" flood-opacity="0.12"/>
+  </filter>
+</defs>
+<style>
+
+  text { font-family: Cascadia Mono, Consolas, ui-monospace, monospace; font-size: 13px; fill: #E8E9ED; font-variant-numeric: slashed-zero; }
+  .m { fill: #9A9FAA; }
+  .a { fill: #7AA2F7; }
+  .ok { fill: #3FD07A; }
+  .w { fill: #FF9F43; }
+  .e { fill: #FF5F57; }
+  .b { font-weight: 700; }
+  .sm { font-size: 11px; }
+  .xs { font-size: 10px; }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+
+
+          .cur { animation: bl 1s steps(2) infinite; fill:{FLAKE}; }
+          .res { animation: rfade 3.6s ease-out infinite; }
+          @keyframes bl { 0%,49% { opacity:1; } 50%,100% { opacity:0; } }
+          @keyframes rfade { 0%,35% { opacity:0; } 50%,90% { opacity:1; } 100% { opacity:0; } }
+        
+</style>
+<rect x="0" y="0" width="820" height="230" fill="#101114" rx="4"/>
+<rect x="1" y="1" width="818" height="228" fill="none" stroke="#252933" rx="4"/>
+<rect x="1" y="1" width="818" height="30" fill="#181A1F" rx="4"/>
+<rect x="1" y="29" width="818" height="2" fill="url(#glow)"/>
+<text x="16" y="20" class="a b">yuukii</text>
+<text x="78" y="20" class="m sm">/ broadcast input to split panes</text>
+<text x="804" y="20" text-anchor="end" class="m xs">Ctrl+Shift+Y · mirror keystrokes</text>
+
+        <rect x="14" y="42" width="254" height="174" fill="#101114" stroke="#7AA2F7"/>
+        <rect x="14" y="42" width="254" height="22" fill="#181A1F"/>
+        <text x="24" y="57" class="a xs b">[BROADCAST] node-1</text>
+        <text x="24" y="92" class="sm">$ <tspan class="cmd">git pull --rebase</tspan><tspan class="cur">▋</tspan></text>
+        <text x="24" y="118" class="ok sm res">Already up to date.</text>
+
+        <rect x="282" y="42" width="254" height="174" fill="#101114" stroke="#252933"/>
+        <rect x="282" y="42" width="254" height="22" fill="#181A1F"/>
+        <text x="292" y="57" class="m xs">node-2</text>
+        <text x="292" y="92" class="sm">$ <tspan class="cmd">git pull --rebase</tspan></text>
+        <text x="292" y="118" class="ok sm res">Already up to date.</text>
+
+        <rect x="550" y="42" width="256" height="174" fill="#101114" stroke="#252933"/>
+        <rect x="550" y="42" width="256" height="22" fill="#181A1F"/>
+        <text x="560" y="57" class="m xs">node-3</text>
+        <text x="560" y="92" class="sm">$ <tspan class="cmd">git pull --rebase</tspan></text>
+        <text x="560" y="118" class="ok sm res">Already up to date.</text>
+        
+</svg>
