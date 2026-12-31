@@ -3,6 +3,37 @@ namespace yuukii
 /// What Yuukii passes to Claude Code, so that Claude Code rings the bell when it waits.
 pub const CLAUDE_SETTINGS: str = r#"{"preferredNotifChannel":"terminal_bell"}"#
 
+pub const REPO_URL: str = "https://github.com/yuukiii1/YUUKII-TERM"
+pub const APP_VERSION: str = "0.1.0"
+
+/// Hidden PowerShell script that checks GitHub Releases for a newer installer, downloads it, and launches it.
+pub const UPDATE_SCRIPT: str = r#"$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+    $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/yuukiii1/YUUKII-TERM/releases/latest' -Headers @{ 'User-Agent' = 'Yuukii-Updater' }
+    $tag = [string]$rel.tag_name
+    $asset = $rel.assets | Where-Object { $_.name -like '*installer-win64.exe' } | Select-Object -First 1
+    if ($tag -eq 'v0.1.0' -or -not $asset) {
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        $x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+        $t = $x.GetElementsByTagName('text')
+        [void]$t.Item(0).AppendChild($x.CreateTextNode('Yuukii'))
+        [void]$t.Item(1).AppendChild($x.CreateTextNode("Up to date ($tag)"))
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($x))
+        exit 0
+    }
+    $out = Join-Path $env:TEMP 'yuukii-update.exe'
+    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $out -UseBasicParsing
+    Start-Process -FilePath $out
+} catch {
+    [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    $x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+    $t = $x.GetElementsByTagName('text')
+    [void]$t.Item(0).AppendChild($x.CreateTextNode('Yuukii'))
+    [void]$t.Item(1).AppendChild($x.CreateTextNode('Update check failed. Check your internet connection.'))
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($x))
+}"#
+
 /// The parts of `text` between `sep` marks.
 fn split(text: str, sep: u32) -> Vec<str> {
     let out: Vec<str> = Vec.new<str>()

@@ -35,7 +35,7 @@ struct Pane {
 
 /// What a click outside the work area asks for.
 @derive(Copy, Eq)
-enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose, SetDefault }
+enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose, SetDefault, AutoUpdate, OpenRepo }
 
 /// The draw model. The shell sessions are linear, so `draw` cannot hold them: they sit in a separate list at the same index as `panes`.
 struct App {
@@ -121,6 +121,7 @@ struct App {
     alert: str,
     open_url: str,
     open_file: str,
+    update_req: bool,
     /// One digit for each pane: it runs a program; Claude Code runs in it.
     kids: str,
     claude: str,
@@ -955,6 +956,11 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                                 choice(app, mut v, "fpn${i}", "${mark} ${font_label(i)}", row_w, .FontPick(i), i)
                             }
                         }
+                        v.col("updates_card_n", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 10.0), gap: 8.0 }) { mut v =>
+                            v.text("lbl", "  updates  (v${APP_VERSION})", muted)
+                            solid_btn(app, mut v, "upd_btn_n", "↑ update & install", row_w, p.accent, on_color(p.accent), .AutoUpdate)
+                            solid_btn(app, mut v, "gh_btn_n", "↗ open github", row_w, mix(p.surface, p.text, 18u32), p.text, .OpenRepo)
+                        }
                     }
                 }
                 if wide {
@@ -975,10 +981,25 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                                 choice(app, mut v, "fp${i}", "${mark} ${font_label(i)}", row_w, .FontPick(i), i)
                             }
                         }
+                        v.col("updates_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 10.0), gap: 8.0 }) { mut v =>
+                            v.text("lbl", "  updates  (v${APP_VERSION})", muted)
+                            solid_btn(app, mut v, "upd_btn", "↑ update & install", row_w, p.accent, on_color(p.accent), .AutoUpdate)
+                            solid_btn(app, mut v, "gh_btn", "↗ open github", row_w, mix(p.surface, p.text, 18u32), p.text, .OpenRepo)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/// A solid action button inside Settings cards.
+fn solid_btn(app: App, mut v: ui.View<Msg>, key: str, label: str, w: f32, bg_rgb: u32, fg_rgb: u32, msg: Msg) {
+    let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
+    let st = v.style(ui.Style { bg: .Some(ink(bg_rgb)), hover_bg: .Some(ink(mix(bg_rgb, 0xFFFFFFu32, 16u32))), color: .Some(ink(fg_rgb)), pressed_opacity: .Some(0.75), font: mono, animate: true, clip_children: true })
+    v.row(key, ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: 30.0 }, style: st, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+        v.on_click(msg)
+        v.text("t", label, st)
     }
 }
 
@@ -1999,6 +2020,14 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
             app.open_url = "ms-settings:developers"
             app.notice = "opened windows default terminal settings"
         }
+        .AutoUpdate => {
+            app.update_req = true
+            app.notice = "checking github for updates..."
+        }
+        .OpenRepo => {
+            app.open_url = REPO_URL
+            app.notice = "opened github repository"
+        }
         .BgOpacity(percent) => {
             let old = app.bg_opacity
             app.bg_opacity = opacity(percent)
@@ -2855,6 +2884,10 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             helper(mut helpers, "rundll32.exe", ["url.dll,FileProtocolHandler", app.open_url.clone()])
             app.open_url = ""
         }
+        if app.update_req {
+            app.update_req = false
+            helper(mut helpers, "powershell.exe", ["-NoProfile", "-NoLogo", "-ExecutionPolicy", "Bypass", "-Command", UPDATE_SCRIPT])
+        }
         if app.open_file.len() > 0u64 {
             let target = app.open_file.clone()
             app.open_file = ""
@@ -3122,6 +3155,7 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         alert: "",
         open_url: "",
         open_file: "",
+        update_req: false,
         kids: "",
         claude: "",
         files: move changed,
