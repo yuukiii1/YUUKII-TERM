@@ -456,7 +456,7 @@ fn validate_settings_json(text: str) -> str {
 pub const CLAUDE_SETTINGS: str = r#"{"preferredNotifChannel":"terminal_bell"}"#
 
 pub const REPO_URL: str = "https://github.com/yuukiii1/YUUKII-TERM"
-pub const APP_VERSION: str = "0.1.5"
+pub const APP_VERSION: str = "0.1.6"
 
 /// Hidden PowerShell script that checks GitHub Releases for a newer installer and streams it with live percent progress.
 /// Writes structured status (`downloading|tag|pct`, `launch|tag|path`, `latest|tag|0`, `error|msg|0`) to `%APPDATA%\yuukii\update-status.txt`
@@ -464,7 +464,7 @@ pub const APP_VERSION: str = "0.1.5"
 pub const UPDATE_SCRIPT: str = r#"$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $statusFile = Join-Path $env:APPDATA 'yuukii\update-status.txt'
-$cur = 'v0.1.5'
+$cur = 'v0.1.6'
 try {
     $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/yuukiii1/YUUKII-TERM/releases/latest' -Headers @{ 'User-Agent' = 'Yuukii-Updater' }
     $tag = [string]$rel.tag_name
