@@ -6,6 +6,8 @@
 *.exp
 *.o
 *.obj
+*.res
+__pycache__/
 *.png
 !docs/brand/*.png
 dist/

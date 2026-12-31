@@ -369,19 +369,24 @@ const commands = {
     </div></div>`;
   }],
 
-  features: ['what yuukii does', () =>
-    `<p><span class="ok">■</span> <span class="wait">◆</span> <span class="bad">▲</span> every tab shows fine, waits for you, or failed.</p>
+  features: ['cleared for takeoff. no TERMINAL delay.', () =>
+    `<p><span class="ok">■</span> <span class="wait">◆</span> <span class="bad">▲</span> every tab shows fine, waits for you, or failed — with vertically aligned per-tab RAM.</p>
+     <p><code>ls / lsi</code> cross-shell arrow-key navigator (pwsh, cmd, bash, wsl) — Shift+Enter enters folders, opens .txt in code panel, or runs apps.</p>
+     <p><code>ssh tab</code> dedicated tab between account &amp; settings reading <code>~/.ssh/config</code> and <code>tunnels.json</code> (RDP, ssh -L/-R, cloudflared).</p>
+     <p><code>Ctrl+Shift+Y</code> broadcast input mirrors keystrokes across all visible split panes with a live [BROADCAST] badge.</p>
      <p><code>diff / code</code> live git diff on the right — Ctrl+click any file to open it directly inside Yuukii.</p>
-     <p><code>5h · week · ctx</code> AI limits, reset countdowns, and context gauge in one meter line.</p>
-     <p><code>Ctrl+Shift+N</code> isolated git worktree per agent so sessions never collide.</p>
-     <p><code>drag tab out</code> tear any shell into a new window.</p>
+     <p><code>Ctrl+Shift+P</code> command palette with <code>snippets.json</code> (<code>{dir}</code>, <code>{branch}</code>, <code>{file}</code>), themes, SSH, and tunnels.</p>
+     <p><code>security</code> OSC 8 link preview/confirm, ClickFix suspicious-paste guard, and 64 KB/frame PTY flood protection.</p>
+     <p><code>sync/</code> self-hosted Docker E2EE sync server (AES-256-CBC) + token-gated mobile/Linux web remote (port 8788).</p>
+     <p><code>drag tab out</code> Explorer-style tear-off removes the tab from the previous window and opens a new one.</p>
+     <p><code>platforms</code> Windows 11 native (<code>v0.1.4</code>) · macOS coming soon.</p>
      <div class="shots"><img src="main.png" alt="yuukii main window"><img src="demo.png" alt="yuukii split demo"></div>`],
 
   compare: ['why yuukii is better, original & linux-native', () =>
     `<div class="cmp-wrap">
        <div class="cmp-hero">
          <h2>why yuukii?</h2>
-         <p>Standard terminals treat an AI coding agent like any other text program. Once you run three agents across three repositories, you lose track of who stalled, what files changed, and how much quota is left. Yuukii puts all of that in one quiet, ~3.8 MB native window.</p>
+         <p>Cleared for takeoff. No TERMINAL delay. Yuukii is a fast native Windows terminal written in Blood, Win32 C, and Direct3D 11 — tabs, splits, live diffs, SSH &amp; tunnels, cross-shell ls/lsi, broadcast input, snippets, security guards, and optional AI quota meters in one quiet window.</p>
        </div>
 
        <div class="cmp-sec">
