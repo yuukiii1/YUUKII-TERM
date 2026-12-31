@@ -540,13 +540,14 @@ fn entry(app: App, mut v: ui.View<Msg>, i: u64, h: f32) {
                     v.text("l:${lamp_of(app, k)}", lamp_of(app, k), lamp)
                 }
                 let mem = nth(app.tab_mem, '~', k)
-                let name_w = if mem.len() > 0u64 && !on { app.list_w - 134.0 } else if mem.len() > 0u64 { app.list_w - 160.0 } else { app.list_w - 110.0 }
+                // Keep name width and right close slot identical on active and inactive rows so RAM numbers align vertically.
+                let name_w = if mem.len() > 0u64 { app.list_w - 164.0 } else { app.list_w - 112.0 }
                 v.row("name", ui.Box { w: ui.Sizing.Fixed { pt: if name_w > 24.0 { name_w } else { 24.0 } } }) { mut v =>
                     v.text("t", app.panes[k].context, name)
                 }
                 if mem.len() > 0u64 {
                     let mem_st = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono, opacity: 0.72 })
-                    v.row("mem", ui.Box { w: ui.Sizing.Fixed { pt: 46.0 } }) { mut v =>
+                    v.row("mem", ui.Box { w: ui.Sizing.Fixed { pt: 46.0 }, justify: ui.Justify.End }) { mut v =>
                         v.text("m", mem, mem_st)
                     }
                 }
@@ -555,6 +556,8 @@ fn entry(app: App, mut v: ui.View<Msg>, i: u64, h: f32) {
                         v.on_click(.Close(i))
                         v.text("x", "×", x)
                     }
+                } else {
+                    v.rect("close_pad", ui.Box { w: ui.Sizing.Fixed { pt: 24.0 }, h: ui.Sizing.Fixed { pt: 24.0 } })
                 }
             }
         }
