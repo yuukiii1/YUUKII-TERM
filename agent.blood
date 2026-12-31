@@ -310,6 +310,48 @@ fn parse_ssh_config(text: str) -> Vec<str> {
     out
 }
 
+/// Converts quick SSH text (`1.2.3.4`, `ssh user@1.2.3.4`, or `name user@1.2.3.4`) into a Host block.
+fn format_ssh_entry(raw: str) -> str {
+    let s = std.text.trim(raw)
+    if s.len() == 0u64 { return "" }
+    let low = std.text.lower(s)
+    if std.text.starts_with(low, "ssh ") {
+        s = std.text.trim(s[4u64..s.len()])
+    }
+    if s.len() == 0u64 { return "" }
+    let toks = split(s, ' ')
+    let alias = ""
+    let target = ""
+    for tk in toks {
+        let t = std.text.trim(tk)
+        if t.len() == 0u64 { continue }
+        if std.text.lower(t) == "ssh" { continue }
+        if alias.len() == 0u64 {
+            alias = t
+        } else if target.len() == 0u64 {
+            target = t
+        }
+    }
+    if target.len() == 0u64 {
+        target = alias.clone()
+        alias = ""
+    }
+    let user = ""
+    let host = target.clone()
+    let parts = split(target, '@')
+    if parts.len() >= 2u64 {
+        user = std.text.trim(parts[0u64])
+        host = std.text.trim(parts[1u64])
+    }
+    if host.len() == 0u64 { return "" }
+    if alias.len() == 0u64 { alias = host.clone() }
+    if user.len() > 0u64 {
+        "Host ${alias}\n    HostName ${host}\n    User ${user}\n"
+    } else {
+        "Host ${alias}\n    HostName ${host}\n"
+    }
+}
+
 /// ClickFix / social-engineering suspicious paste check (encoded PowerShell, remote pipe-to-shell, mshta/certutil).
 fn is_suspicious_paste(text: str) -> bool {
     let s = std.text.lower(text)

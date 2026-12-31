@@ -541,6 +541,48 @@ fn load_ssh_hosts(mut app: App) needs { std.sys.Fs } {
     app.ssh_hosts = parse_ssh_config(saved_text("${app.user_home}\\.ssh\\config"))
 }
 
+/// Opens `~/.ssh/config`, creating `~/.ssh` and a sample config file if missing.
+fn open_ssh_config_file(mut app: App) needs { Native, std.sys.Fs } {
+    if app.user_home.len() == 0u64 { return }
+    let dir = "${app.user_home}\\.ssh"
+    let path = "${dir}\\config"
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        if !there(path) {
+            std.sys.write_text(path, "# Example:\n# Host my-server\n#     HostName 100.113.99.43\n#     User ubuntu\n")?
+        }
+    } catch { std.sys.IoError { .. } => {} }
+    if Native.yk_open_path(std.bytes.of_str(path).view_of()) == 0u32 {
+        app.notice = "could not open ~/.ssh/config"
+    }
+}
+
+/// Appends a quick SSH entry to `~/.ssh/config` (auto-creating folder/file) and reloads immediately.
+fn add_ssh_entry(mut app: App, raw: str) needs { std.sys.Fs } {
+    if app.user_home.len() == 0u64 { return }
+    let block = format_ssh_entry(raw)
+    if block.len() == 0u64 {
+        app.notice = "enter ip, user@ip, or alias ip"
+        return
+    }
+    let dir = "${app.user_home}\\.ssh"
+    let path = "${dir}\\config"
+    let prev = saved_text(path)
+    let next = if prev.len() == 0u64 { block.clone() } else { "${prev}\n${block}" }
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text(path, next)?
+    } catch {
+        std.sys.IoError { .. } => {
+            app.notice = "could not write ~/.ssh/config"
+            return
+        }
+    }
+    load_ssh_hosts(mut app)
+    let added = parse_ssh_config(block)
+    app.notice = if added.len() > 0u64 { "added ssh: ${added[0u64]}" } else { "saved ssh host" }
+}
+
 /// Opens `%APPDATA%\yuukii\snippets.json`, creating a sample file if missing.
 fn open_snippets_file(mut app: App) needs { Native, std.sys.Fs } {
     if app.home.len() == 0u64 { return }

@@ -41,7 +41,7 @@ struct Pane {
 
 /// What a click outside the work area asks for.
 @derive(Copy, Eq)
-enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), CmdFadeIntensity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose, SetDefault, AutoUpdate, OpenRepo, OpenShadersDir, ReloadShaders, ThemeSync, Inspector, ZoomPane, SetSearch, ClearSearch, ToggleSsh, OpenSsh(u64), RunSnippet(u64), OpenSnippets, ExportVault, ImportVault, Broadcast, OpenTunnels, RunTunnel(u64), E2eePush, E2eePull, ToggleTunnels, OpenSshConfig }
+enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), CmdFadeIntensity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose, SetDefault, AutoUpdate, OpenRepo, OpenShadersDir, ReloadShaders, ThemeSync, Inspector, ZoomPane, SetSearch, ClearSearch, ToggleSsh, OpenSsh(u64), RunSnippet(u64), OpenSnippets, ExportVault, ImportVault, Broadcast, OpenTunnels, RunTunnel(u64), E2eePush, E2eePull, ToggleTunnels, OpenSshConfig, SshAddFocus, SshAddSave, SshReload }
 
 /// The draw model. The shell sessions are linear, so `draw` cannot hold them: they sit in a separate list at the same index as `panes`.
 struct App {
@@ -231,6 +231,8 @@ bg_opacity: u64,
     snippets: Vec<Snippet>,
     ssh_hosts: Vec<str>,
     ssh_open: bool,
+    ssh_input: str,
+    ssh_typing: bool,
     /// Pending OSC 8 URL awaiting confirmation and paste warning text.
     pending_url: str,
     paste_warn: str,
@@ -959,14 +961,28 @@ fn ssh_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             v.row("ssh_grid", ui.Box { w: ui.Sizing.Fill, gap: 16.0 }) { mut v =>
                 v.col("ssh_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
                     v.text("lbl", "  ssh servers  (~/.ssh/config)", muted)
+                    let s_in_lbl = if app.ssh_input.len() > 0u64 { "${app.ssh_input}${if app.ssh_typing { "_" } else { "" }}" } else if app.ssh_typing { "ssh user@ip or name ip_" } else { "+ click: ssh 100.113.99.43" }
+                    let s_in_st = v.style(ui.Style { bg: .Some(ink(p.bg)), border: .Some(ink(if app.ssh_typing { p.accent } else { mix(p.surface, p.text, 20u32) })), border_w: 1.0, color: .Some(ink(if app.ssh_input.len() > 0u64 || app.ssh_typing { p.text } else { p.muted })), font: mono, animate: true, clip_children: true })
+                    let s_add_btn = v.style(ui.Style { bg: .Some(ink(p.accent)), hover_bg: .Some(ink(p.text)), color: .Some(ink(p.bg)), font: mono, animate: true })
+                    v.row("ssh_quick_add", ui.Box { w: ui.Sizing.Fixed { pt: row_w }, h: ui.Sizing.Fixed { pt: 26.0 }, gap: 4.0, align: ui.Align.Center }) { mut v =>
+                        v.row("ssh_in:${s_in_lbl}", ui.Box { w: ui.Sizing.Fixed { pt: row_w - 58.0 }, h: ui.Sizing.Fixed { pt: 24.0 }, style: s_in_st, pad: ui.Insets.xy(8.0, 0.0), align: ui.Align.Center }) { mut v =>
+                            v.on_click(.SshAddFocus)
+                            v.text("t", s_in_lbl, s_in_st)
+                        }
+                        v.row("ssh_save", ui.Box { w: ui.Sizing.Fixed { pt: 52.0 }, h: ui.Sizing.Fixed { pt: 24.0 }, style: s_add_btn, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                            v.on_click(.SshAddSave)
+                            v.text("t", "add", s_add_btn)
+                        }
+                    }
                     if app.ssh_hosts.len() == 0u64 {
-                        v.text("empty", "  no Host entries found", muted)
+                        v.text("empty", "  no Host entries yet — type above & click add", muted)
                     } else {
                         for i in 0u64..app.ssh_hosts.len() {
                             choice(app, mut v, "ts${i}", "⌥ ${app.ssh_hosts[i]}", row_w, .OpenSsh(i), i)
                         }
                     }
-                    choice(app, mut v, "edit_ssh", "> edit ~/.ssh/config", row_w, .OpenSshConfig, app.ssh_hosts.len())
+                    choice(app, mut v, "reload_ssh", "> reload ssh hosts", row_w, .SshReload, app.ssh_hosts.len())
+                    choice(app, mut v, "edit_ssh", "> edit ~/.ssh/config", row_w, .OpenSshConfig, app.ssh_hosts.len() + 1u64)
                 }
                 if wide {
                     v.col("tun_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
@@ -2409,11 +2425,22 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
             app.tunnels_open = !app.tunnels_open
             app.dirty = true
         }
-        .OpenSshConfig => {
-            let cfg = "${app.user_home}\\.ssh\\config"
-            if app.user_home.len() > 0u64 {
-                let _ = Native.yk_open_path(std.bytes.of_str(cfg).view_of())
-            }
+        .OpenSshConfig => open_ssh_config_file(mut app),
+        .SshAddFocus => {
+            app.ssh_typing = true
+            app.dirty = true
+        }
+        .SshAddSave => {
+            let entry = app.ssh_input.clone()
+            add_ssh_entry(mut app, entry)
+            app.ssh_input = ""
+            app.ssh_typing = false
+            app.dirty = true
+        }
+        .SshReload => {
+            load_ssh_hosts(mut app)
+            app.notice = "reloaded ${app.ssh_hosts.len()} ssh host(s)"
+            app.dirty = true
         }
         .OpenSsh(i) => {
             if i < app.ssh_hosts.len() {
@@ -2829,6 +2856,26 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                         break
                     }
                 }
+                continue
+            }
+            // SSH quick-add bar captures typing when focused.
+            if app.menu == 9u64 && app.ssh_typing && app.asking == 0u64 && (ev.kind == ui.engine.EV_TEXT || (ev.kind == ui.engine.EV_KEY && command_for(ev.a, ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.current())) is .None)) {
+                if ev.kind == ui.engine.EV_TEXT {
+                    let code = if ev.b > 0i32 { ev.b.to_u32() } else { 0u32 }
+                    if code >= 32u32 && code != 127u32 && code < 55296u32 {
+                        std.text.push_char(mut app.ssh_input, std.text.Char(code))
+                    }
+                } else if ev.a == ui.engine.HOST_KEY_ESCAPE {
+                    app.ssh_typing = false
+                } else if ev.a == ui.engine.HOST_KEY_BACKSPACE || ev.a == 8i32 {
+                    app.ssh_input = rubbed(app.ssh_input)
+                } else if ev.a == ui.engine.HOST_KEY_ENTER {
+                    let entry = app.ssh_input.clone()
+                    add_ssh_entry(mut app, entry)
+                    app.ssh_input = ""
+                    app.ssh_typing = false
+                }
+                app.dirty = true
                 continue
             }
             // Settings search bar captures typing when focused.
@@ -3955,6 +4002,8 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         snippets: Vec.new<Snippet>(),
         ssh_hosts: Vec.new<str>(),
         ssh_open: true,
+        ssh_input: "",
+        ssh_typing: false,
         pending_url: "",
         paste_warn: "",
         vault_req: 0u64,
