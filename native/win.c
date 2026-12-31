@@ -182,15 +182,35 @@ static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id
     if (msg == WM_LBUTTONDOWN) SetCapture(h);
     LRESULT r = DefSubclassProc(h, msg, wp, lp);
     if (msg == WM_LBUTTONUP && GetCapture() == h) ReleaseCapture();
-    if (msg == WM_NCHITTEST && (r == HTCAPTION || r == HTMINBUTTON || r == HTMAXBUTTON || r == HTCLOSE)) {
-        POINT p = { (short)LOWORD(lp), (short)HIWORD(lp) };
-        RECT c;
-        ScreenToClient(h, &p);
-        GetClientRect(h, &c);
-        float s = pt_scale(h);
-        // Yuukii draws the three buttons and the left part of its bar: clicks there are its own.
-        // The top-left app name block (0..66 pt) drags the window.
-        if (r != HTCAPTION || (p.x >= 66.0f * s && p.x < g_left_pt * s) || (p.x >= c.right - 3.0f * BTN_W * s && p.y < g_bar_pt * s)) return HTCLIENT;
+    if (msg == WM_NCHITTEST) {
+        if (!IsZoomed(h)) {
+            POINT bp = { (short)LOWORD(lp), (short)HIWORD(lp) };
+            RECT bc;
+            ScreenToClient(h, &bp);
+            GetClientRect(h, &bc);
+            int g = 6;
+            int left = bp.x < g;
+            int right = bp.x >= bc.right - g;
+            int top = bp.y < g;
+            int bottom = bp.y >= bc.bottom - g;
+            if (top && left) return HTTOPLEFT;
+            if (top && right) return HTTOPRIGHT;
+            if (bottom && left) return HTBOTTOMLEFT;
+            if (bottom && right) return HTBOTTOMRIGHT;
+            if (left) return HTLEFT;
+            if (right) return HTRIGHT;
+            if (top) return HTTOP;
+            if (bottom) return HTBOTTOM;
+        }
+        if (r == HTCAPTION || r == HTMINBUTTON || r == HTMAXBUTTON || r == HTCLOSE) {
+            POINT p = { (short)LOWORD(lp), (short)HIWORD(lp) };
+            RECT c;
+            ScreenToClient(h, &p);
+            GetClientRect(h, &c);
+            float s = pt_scale(h);
+            // Yuukii draws the logo (0..66 pt), left controls, and right buttons: all clicks there are its own.
+            if (r != HTCAPTION || (p.x >= 0 && p.x < g_left_pt * s) || (p.x >= c.right - 3.0f * BTN_W * s && p.y < g_bar_pt * s)) return HTCLIENT;
+        }
     }
     return r;
 }

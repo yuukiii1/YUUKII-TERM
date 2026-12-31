@@ -3782,7 +3782,15 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
     } else {
         ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 420.0, min_h_pt: 240.0 }
     }
-    let sh = ui.Window.open(WIN_W, WIN_H, "Yuukii", ui.tokens.Theme.Dark, mode)
+    let init_w: f32 = if headless { WIN_W } else {
+        let s = read_settings(saved_text("${env_or("APPDATA", ".")}\\yuukii\\settings.json"), Settings { theme: OPTION_B, theme_name_str: "yuukii", font: 13u64, shell: 0u64, shell_name_str: "pwsh", motion: true, sidebar: true, notify: true, list: LIST_W.to_u64(), panel: 0u64, effects: FX_DEFAULT, image: "", auto_panel: false, fetch: false, cursor: 0u64, font_family: 0u64, ui_flags: UI_DEFAULT, tabs_top: false, notify_secs: 10u64, prompt: "", smooth: true, bg_opacity: 8u64, cmd_fade_pct: 100u64, theme_sync: false, ligatures: true, cmd_notice_secs: 5u64, dropdown_hotkey: "", dropdown_height: 50u64, colors: empty_colors(), shortcuts: Vec.new<str>(), win_w: WIN_W.to_u64(), win_h: WIN_H.to_u64() })
+        s.win_w.to_f32()
+    }
+    let init_h: f32 = if headless { WIN_H } else {
+        let s = read_settings(saved_text("${env_or("APPDATA", ".")}\\yuukii\\settings.json"), Settings { theme: OPTION_B, theme_name_str: "yuukii", font: 13u64, shell: 0u64, shell_name_str: "pwsh", motion: true, sidebar: true, notify: true, list: LIST_W.to_u64(), panel: 0u64, effects: FX_DEFAULT, image: "", auto_panel: false, fetch: false, cursor: 0u64, font_family: 0u64, ui_flags: UI_DEFAULT, tabs_top: false, notify_secs: 10u64, prompt: "", smooth: true, bg_opacity: 8u64, cmd_fade_pct: 100u64, theme_sync: false, ligatures: true, cmd_notice_secs: 5u64, dropdown_hotkey: "", dropdown_height: 50u64, colors: empty_colors(), shortcuts: Vec.new<str>(), win_w: WIN_W.to_u64(), win_h: WIN_H.to_u64() })
+        s.win_h.to_f32()
+    }
+    let sh = ui.Window.open(init_w, init_h, "Yuukii", ui.tokens.Theme.Dark, mode)
     if !sh.is_open() { return 1u8 }
     let panes: Vec<Pane> = Vec.new<Pane>()
     let face = bind_font(mut sh)
@@ -3798,8 +3806,8 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         metrics: metrics_for(sh, face, FONT_PT, headless),
         theme,
         face,
-        win_w: WIN_W,
-        win_h: WIN_H,
+        win_w: init_w,
+        win_h: init_h,
         dirty: true,
         notice: "",
         motion: true,
