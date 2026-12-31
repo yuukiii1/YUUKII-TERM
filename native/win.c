@@ -531,6 +531,96 @@ uint32_t yk_shaders(uint64_t host) {
     return (uint32_t)blood_ui_reload_shaders(host, yk_hlsl, sizeof yk_hlsl);
 }
 
+// Loads a user-provided HLSL shader file (max 256 KB) and hot-reloads it onto the window.
+uint32_t yk_load_shader_file(uint64_t host, const uint8_t *path, size_t len) {
+    if (!path || len == 0) return 0;
+    wchar_t w[1024];
+    int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)path, (int)len, w, 1022);
+    if (n <= 0) return 0;
+    w[n] = 0;
+    HANDLE hf = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hf == INVALID_HANDLE_VALUE) return 0;
+    LARGE_INTEGER fsz;
+    if (!GetFileSizeEx(hf, &fsz) || fsz.QuadPart <= 0 || fsz.QuadPart > 262144) {
+        CloseHandle(hf);
+        return 0;
+    }
+    size_t sz = (size_t)fsz.QuadPart;
+    uint8_t *buf = (uint8_t *)malloc(sz);
+    if (!buf) { CloseHandle(hf); return 0; }
+    DWORD got = 0;
+    BOOL ok = ReadFile(hf, buf, (DWORD)sz, &got, NULL);
+    CloseHandle(hf);
+    uint32_t res = (ok && got > 0) ? (uint32_t)blood_ui_reload_shaders(host, buf, (uint64_t)got) : 0;
+    free(buf);
+    return res;
+}
+
+// Returns 1 when Windows uses Dark app mode, 0 when Light mode.
+uint32_t yk_sys_dark(void) {
+    DWORD val = 0, sz = sizeof val;
+    if (RegGetValueW(HKEY_CURRENT_USER,
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &val, &sz) == ERROR_SUCCESS) {
+        return val == 0 ? 1u : 0u;
+    }
+    return 1u;
+}
+
+static void reg_set_shell_cmd(const wchar_t *key_path, const wchar_t *label, const wchar_t *exe, const wchar_t *cmd) {
+    HKEY hk = NULL;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, key_path, 0, NULL, 0, KEY_WRITE, NULL, &hk, NULL) == ERROR_SUCCESS) {
+        RegSetValueExW(hk, NULL, 0, REG_SZ, (const BYTE *)label, (DWORD)((wcslen(label) + 1) * sizeof(wchar_t)));
+        wchar_t icon[1040];
+        swprintf(icon, 1040, L"%ls,0", exe);
+        RegSetValueExW(hk, L"Icon", 0, REG_SZ, (const BYTE *)icon, (DWORD)((wcslen(icon) + 1) * sizeof(wchar_t)));
+        HKEY hcmd = NULL;
+        if (RegCreateKeyExW(hk, L"command", 0, NULL, 0, KEY_WRITE, NULL, &hcmd, NULL) == ERROR_SUCCESS) {
+            RegSetValueExW(hcmd, NULL, 0, REG_SZ, (const BYTE *)cmd, (DWORD)((wcslen(cmd) + 1) * sizeof(wchar_t)));
+            RegCloseKey(hcmd);
+        }
+        RegCloseKey(hk);
+    }
+}
+
+static const wchar_t *k_yk_exts[] = { L".ps1", L".bat", L".cmd", L".sh", L".py", L".js" };
+
+// Registers or removes "Open in Yuukii" in HKCU right-click menu for folders and terminal scripts (no admin needed).
+uint32_t yk_context_menu(uint32_t enable) {
+    wchar_t exe[1024];
+    if (!GetModuleFileNameW(NULL, exe, 1024)) return 0;
+    wchar_t dir_cmd[1200], run_cmd[1200];
+    swprintf(dir_cmd, 1200, L"\"%ls\" --dir \"%%V\"", exe);
+    swprintf(run_cmd, 1200, L"\"%ls\" --run \"%%1\"", exe);
+    if (enable) {
+        reg_set_shell_cmd(L"Software\\Classes\\Directory\\Background\\shell\\Yuukii", L"Open in Yuukii", exe, dir_cmd);
+        reg_set_shell_cmd(L"Software\\Classes\\Directory\\shell\\Yuukii", L"Open in Yuukii", exe, dir_cmd);
+        for (size_t i = 0; i < sizeof(k_yk_exts) / sizeof(k_yk_exts[0]); i++) {
+            wchar_t kp[256];
+            swprintf(kp, 256, L"Software\\Classes\\SystemFileAssociations\\%ls\\shell\\Yuukii", k_yk_exts[i]);
+            reg_set_shell_cmd(kp, L"Open in Yuukii", exe, run_cmd);
+        }
+    } else {
+        RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\Directory\\Background\\shell\\Yuukii");
+        RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\Directory\\shell\\Yuukii");
+        for (size_t i = 0; i < sizeof(k_yk_exts) / sizeof(k_yk_exts[0]); i++) {
+            wchar_t kp[256];
+            swprintf(kp, 256, L"Software\\Classes\\SystemFileAssociations\\%ls\\shell\\Yuukii", k_yk_exts[i]);
+            RegDeleteTreeW(HKEY_CURRENT_USER, kp);
+        }
+    }
+    return 1u;
+}
+
+uint32_t yk_context_menu_on(void) {
+    HKEY hk = NULL;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\Directory\\Background\\shell\\Yuukii", 0, KEY_READ, &hk) == ERROR_SUCCESS) {
+        RegCloseKey(hk);
+        return 1u;
+    }
+    return 0u;
+}
+
 // Returns unused working-set pages (splash/startup/staging) back to Windows.
 uint32_t yk_trim_ws(void) {
     return K32EmptyWorkingSet(GetCurrentProcess()) ? 1u : 0u;

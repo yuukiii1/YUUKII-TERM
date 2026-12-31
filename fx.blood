@@ -9,8 +9,9 @@ pub const FX_SPOT: u64 = 4u64
 pub const FX_BLINK: u64 = 16u64
 pub const FX_SWEEP: u64 = 32u64
 pub const FX_DIM: u64 = 64u64
-/// Trail, soft blink, change and bell animations, dim side cells.
-pub const FX_DEFAULT: u64 = 113u64
+pub const FX_CMD_FADE: u64 = 128u64
+/// Trail, soft blink, bell shake, dim side cells, red/green command fade.
+pub const FX_DEFAULT: u64 = 241u64
 
 const TRAIL_NS: u64 = 220_000_000u64
 const GLIDE_NS: u64 = 100_000_000u64
@@ -152,7 +153,7 @@ fn copies(cells: f32) -> u64 {
 }
 
 /// The layer above the terminal cells. `cursor` is the cell under the cursor of the active pane.
-fn fx_layer<Msg>(fx: Fx, effects: u64, mut v: ui.View<Msg>, w: f32, h: f32, cursor: ui.Rect, shape: u64, focused: bool, accent: u32, alarm: u32) {
+fn fx_layer<Msg>(fx: Fx, effects: u64, mut v: ui.View<Msg>, w: f32, h: f32, cursor: ui.Rect, shape: u64, focused: bool, accent: u32, alarm: u32, cmd_fade_pct: u64) {
     let all = ui.Rect.new(0.0, 0.0, w, h)
     // The time of the moving shaders: 0 to 1 in 16 s.
     let t = (fx.now / 1_000_000u64 % 16000u64).to_f32() / 16000.0
@@ -191,9 +192,10 @@ fn fx_layer<Msg>(fx: Fx, effects: u64, mut v: ui.View<Msg>, w: f32, h: f32, curs
         }
         if (effects & FX_SPOT) != 0u64 { shade(mut v, all, 5u32, accent, params(t, fx.mouse_x / wide, fx.mouse_y / high, 1.0)) }
         if (effects & FX_CRT) != 0u64 { shade(mut v, all, 3u32, accent, params(t, 0.0, 0.0, 1.0)) }
-        if (effects & FX_SWEEP) != 0u64 {
-            if phase(fx.now, fx.flash_ns, FLASH_NS) is .Some(p) { shade(mut v, all, 7u32, alarm, params(t, 0.0, 0.0, p)) }
-            if phase(fx.now, fx.ok_ns, FLASH_NS) is .Some(p) { shade(mut v, all, 7u32, LIGHT_GREEN, params(t, 0.0, 0.0, 0.4 + p * 0.6)) }
+        if (effects & FX_CMD_FADE) != 0u64 && cmd_fade_pct > 0u64 {
+            let k = (if cmd_fade_pct > 100u64 { 100u64 } else { cmd_fade_pct }).to_f32() / 100.0
+            if phase(fx.now, fx.flash_ns, FLASH_NS) is .Some(p) { shade(mut v, all, 7u32, alarm, params(t, 0.0, 0.0, 1.0 - (1.0 - p) * k)) }
+            if phase(fx.now, fx.ok_ns, FLASH_NS) is .Some(p) { shade(mut v, all, 7u32, LIGHT_GREEN, params(t, 0.0, 0.0, 1.0 - (1.0 - (0.4 + p * 0.6)) * k)) }
         }
     }
 }

@@ -614,7 +614,16 @@ $frames = @'
       :@@@@@@@@@@@@@@@@@@@@@      
       :@@@@@@@@@@@@@@@@@@@@@      
 '@ -split '\r?\n~\r?\n'
-$info = if (Get-Command fastfetch -ErrorAction SilentlyContinue) { @(fastfetch --logo none --pipe false) } else { @('fastfetch is not installed: winget install fastfetch') }
+$ff = (Get-Command fastfetch -ErrorAction SilentlyContinue).Source
+if (-not $ff) {
+  $ff = @(
+    Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Fastfetch-cli.Fastfetch*" -Filter fastfetch.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+    "$env:LOCALAPPDATA\Programs\Yuukii\fastfetch.exe"
+    "$env:LOCALAPPDATA\Microsoft\WinGet\Links\fastfetch.exe"
+    "C:\Program Files\fastfetch\fastfetch.exe"
+  ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+}
+$info = @(if ($ff) { & $ff --logo none --pipe false } else { 'fastfetch is not installed: winget install fastfetch' })
 $size = $Host.UI.RawUI.WindowSize
 $rows = [Math]::Max(18, $info.Count)
 if ($size.Width -lt 72) { $info; return }

@@ -63,6 +63,39 @@ def no_console(exe):
         f.write(struct.pack('<H', 2))
 
 
+def find_fastfetch_dir():
+    ff = shutil.which('fastfetch')
+    if ff and os.path.isfile(ff):
+        return os.path.dirname(ff)
+    pkg_root = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'WinGet', 'Packages')
+    if os.path.isdir(pkg_root):
+        for name in os.listdir(pkg_root):
+            if name.lower().startswith('fastfetch-cli.fastfetch'):
+                cand = os.path.join(pkg_root, name)
+                if os.path.isfile(os.path.join(cand, 'fastfetch.exe')):
+                    return cand
+    return None
+
+
+def find_ohmyposh():
+    # Prefer the real binary inside WindowsApps over the 0-byte app execution alias stub.
+    try:
+        out = subprocess.check_output(
+            ['powershell', '-NoProfile', '-Command', '(Get-AppxPackage *ohmyposh* | Select-Object -First 1).InstallLocation'],
+            text=True, stderr=subprocess.DEVNULL
+        ).strip()
+        if out:
+            exe = os.path.join(out, 'oh-my-posh.exe')
+            if os.path.isfile(exe):
+                return exe
+    except Exception:
+        pass
+    omp = shutil.which('oh-my-posh')
+    if omp and os.path.isfile(omp) and os.path.getsize(omp) > 100000:
+        return omp
+    return None
+
+
 def run():
     version = re.search(r'version: "([^"]+)"', io.open('package.blood', encoding='utf-8').read()).group(1)
     blood = os.path.join(os.environ['LOCALAPPDATA'], 'Programs', 'Blood', 'bin', 'blood.exe')
@@ -78,6 +111,20 @@ def run():
     no_console(exe)
     # Microsoft lets an app carry this runtime file beside it; a new PC does not have it.
     shutil.copy(os.path.join(os.environ['SystemRoot'], 'System32', 'vcruntime140.dll'), folder)
+    # Bundle fastfetch (+ lua55.dll) and oh-my-posh so Yuukii works out of the box on a fresh PC.
+    ff_dir = find_fastfetch_dir()
+    if ff_dir:
+        for fn in ('fastfetch.exe', 'lua55.dll'):
+            src = os.path.join(ff_dir, fn)
+            if os.path.isfile(src):
+                shutil.copy(src, folder)
+    else:
+        print('warning: fastfetch not found; skipped bundling')
+    omp = find_ohmyposh()
+    if omp:
+        shutil.copy(omp, os.path.join(folder, 'oh-my-posh.exe'))
+    else:
+        print('warning: oh-my-posh not found; skipped bundling')
     io.open(os.path.join(folder, 'README.txt'), 'w', encoding='utf-8', newline='\r\n').write(README.format(version=version))
     out = os.path.join('dist', f'yuukii-{version}-win64.zip')
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:

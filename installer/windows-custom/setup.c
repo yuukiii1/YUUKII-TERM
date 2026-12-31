@@ -311,8 +311,14 @@ static void run_next_install_step(HWND hwnd) {
         case 3:
             swprintf_s(path, MAX_PATH, L"%s\\README.txt", g_install_dir);
             extract_resource_to_file(IDR_README, path);
-            add_log(L"wrote README.txt", 1);
-            g_progress = 74;
+            swprintf_s(path, MAX_PATH, L"%s\\fastfetch.exe", g_install_dir);
+            extract_resource_to_file(IDR_FASTFETCH, path);
+            swprintf_s(path, MAX_PATH, L"%s\\lua55.dll", g_install_dir);
+            extract_resource_to_file(IDR_LUA55, path);
+            swprintf_s(path, MAX_PATH, L"%s\\oh-my-posh.exe", g_install_dir);
+            extract_resource_to_file(IDR_OHMYPOSH, path);
+            add_log(L"extracted fastfetch, lua55.dll, oh-my-posh, README.txt", 1);
+            g_progress = 76;
             break;
         case 4: {
             // Copy self as uninstaller
@@ -353,7 +359,7 @@ static void run_next_install_step(HWND hwnd) {
             KillTimer(hwnd, TIMER_STEP);
             g_state = STATE_DONE;
             wcscpy_s(g_status, 128, L"done  \u00B7  settings live in %APPDATA%\\yuukii");
-            add_log(L"yuukii 0.1.0 is ready.", 1);
+            add_log(L"yuukii 0.1.2 is ready.", 1);
             InvalidateRect(hwnd, NULL, FALSE);
             return;
     }

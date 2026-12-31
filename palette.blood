@@ -40,54 +40,62 @@ fn act(mut list: Vec<Act>, query: str, name: str, keys: str, msg: Msg) {
 fn commands(app: App, query: str) -> Vec<Act> {
     let l: Vec<Act> = Vec.new<Act>()
     let b = app.binds
-    act(mut l, query, "new shell", shortcut_label(Cmd.NewTab, "Ctrl+Shift+T", b), .Do(Cmd.NewTab))
-    act(mut l, query, "split shell", shortcut_label(Cmd.Split, "Ctrl+Shift+D", b), .Do(Cmd.Split))
-    act(mut l, query, "close shell", shortcut_label(Cmd.Close, "Ctrl+Shift+W", b), .Do(Cmd.Close))
-    act(mut l, query, "detach tab to new window", shortcut_label(Cmd.Detach, "", b), .Detach)
-    act(mut l, query, "toggle drop-down window", shortcut_label(Cmd.DropDown, app.dropdown_hotkey, b), .DropDown)
-    act(mut l, query, "next shell", shortcut_label(Cmd.NextTab, "Ctrl+Tab", b), .Do(Cmd.NextTab))
-    act(mut l, query, "new worktree shell", shortcut_label(Cmd.Worktree, "Ctrl+Shift+N", b), .Worktree)
-    for i in 0u64..(PROFILE_COUNT + app.profiles.len()) { act(mut l, query, "open ${any_profile_name(i, app.profiles)} shell", "", .NewShell(i)) }
-    act(mut l, query, "go to the shell that waits", "", .Waiting)
+    act(mut l, query, "new tab", shortcut_label(Cmd.NewTab, "Ctrl+Shift+T", b), .Do(Cmd.NewTab))
+    act(mut l, query, "split pane", shortcut_label(Cmd.Split, "Ctrl+Shift+D", b), .Do(Cmd.Split))
+    act(mut l, query, "close pane", shortcut_label(Cmd.Close, "Ctrl+Shift+W", b), .Do(Cmd.Close))
+    act(mut l, query, "zoom pane", shortcut_label(Cmd.ZoomPane, "Ctrl+Shift+Enter", b), .ZoomPane)
+    act(mut l, query, "toggle inspector", shortcut_label(Cmd.Inspector, "Ctrl+Shift+I", b), .Inspector)
+    act(mut l, query, "detach pane to window", shortcut_label(Cmd.Detach, "", b), .Detach)
+    act(mut l, query, "toggle drop-down terminal", shortcut_label(Cmd.DropDown, app.dropdown_hotkey, b), .DropDown)
+    act(mut l, query, "next tab", shortcut_label(Cmd.NextTab, "Ctrl+Tab", b), .Do(Cmd.NextTab))
+    act(mut l, query, "new git worktree", shortcut_label(Cmd.Worktree, "Ctrl+Shift+N", b), .Worktree)
+    for i in 0u64..(PROFILE_COUNT + app.profiles.len()) { act(mut l, query, "new ${any_profile_name(i, app.profiles)} tab", "", .NewShell(i)) }
+    act(mut l, query, "jump to waiting pane", "", .Waiting)
     act(mut l, query, "open settings", "", .Section(3u64))
     act(mut l, query, "open account", "", .Section(2u64))
-    act(mut l, query, "open themes", "", .Themes)
-    act(mut l, query, "open theme folder", "", .OpenThemesDir)
-    act(mut l, query, "open custom profiles file", "", .OpenProfiles)
+    act(mut l, query, "browse themes", "", .Themes)
+    act(mut l, query, "open themes/", "", .OpenThemesDir)
+    act(mut l, query, "open shaders/", "", .OpenShadersDir)
+    act(mut l, query, "reload shader", "", .ReloadShaders)
+    act(mut l, query, "edit profiles.json", "", .OpenProfiles)
     act(mut l, query, "next theme", shortcut_label(Cmd.NextTheme, "Ctrl+Shift+E", b), .NextTheme)
     for i in 0u64..app.extra_themes.len() { act(mut l, query, "theme: ${app.extra_themes[i].name}", "file", .Theme(i)) }
-    act(mut l, query, "open settings file", "", .OpenSettings)
-    act(mut l, query, "prompt theme (oh my posh)", "", .PromptTheme)
-    act(mut l, query, "choose background image", "", .BgPick)
-    if app.bg_path.len() > 0u64 { act(mut l, query, "remove background image", "", .BgClear) }
-    act(mut l, query, "background image opacity: more", "${app.bg_opacity}%", .BgOpacity(app.bg_opacity + 5u64))
-    act(mut l, query, "background image opacity: less", "${app.bg_opacity}%", .BgOpacity(if app.bg_opacity > 5u64 { app.bg_opacity - 5u64 } else { 0u64 }))
-    act(mut l, query, "code panel: ${if app.code_open { "open" } else { "closed" }}", shortcut_label(Cmd.CodePanel, "Ctrl+Shift+G", b), .CodePanel)
-    act(mut l, query, "sidebar: ${if app.side_on { "open" } else { "folded" }}", shortcut_label(Cmd.Sidebar, "Ctrl+Shift+B", b), .Sidebar)
-    act(mut l, query, "new shells: ${any_profile_name(app.profile, app.profiles)}", shortcut_label(Cmd.NextShell, "Ctrl+Shift+S", b), .NextShell)
-    act(mut l, query, "tabs: ${if app.tabs_top { "on top" } else { "on the side" }}", "", .TabsTop)
-    act(mut l, query, "cursor: ${if app.cursor == 1u64 { "bar" } else if app.cursor == 2u64 { "underline" } else { "block" }}", "", .Cursor)
+    act(mut l, query, "edit settings.json", "", .OpenSettings)
+    act(mut l, query, "prompt theme (omp)", "", .PromptTheme)
+    act(mut l, query, "set wallpaper", "", .BgPick)
+    if app.bg_path.len() > 0u64 { act(mut l, query, "clear wallpaper", "", .BgClear) }
+    act(mut l, query, "wallpaper opacity: +5%", "${app.bg_opacity}%", .BgOpacity(app.bg_opacity + 5u64))
+    act(mut l, query, "wallpaper opacity: -5%", "${app.bg_opacity}%", .BgOpacity(if app.bg_opacity > 5u64 { app.bg_opacity - 5u64 } else { 0u64 }))
+    act(mut l, query, "diff panel: ${if app.code_open { "open" } else { "closed" }}", shortcut_label(Cmd.CodePanel, "Ctrl+Shift+G", b), .CodePanel)
+    act(mut l, query, "sidebar: ${if app.side_on { "open" } else { "collapsed" }}", shortcut_label(Cmd.Sidebar, "Ctrl+Shift+B", b), .Sidebar)
+    act(mut l, query, "default shell: ${any_profile_name(app.profile, app.profiles)}", shortcut_label(Cmd.NextShell, "Ctrl+Shift+S", b), .NextShell)
+    act(mut l, query, "tab bar: ${if app.tabs_top { "top" } else { "sidebar" }}", "", .TabsTop)
+    act(mut l, query, "cursor style: ${if app.cursor == 1u64 { "bar" } else if app.cursor == 2u64 { "underline" } else { "block" }}", "", .Cursor)
+    act(mut l, query, "follow system theme: ${onoff(app.theme_sync)}", "", .ThemeSync)
     act(mut l, query, "zoom in", shortcut_label(Cmd.ZoomIn, "Ctrl+=", b), .ZoomIn)
     act(mut l, query, "zoom out", shortcut_label(Cmd.ZoomOut, "Ctrl+-", b), .ZoomOut)
-    act(mut l, query, "zoom reset", shortcut_label(Cmd.ZoomReset, "Ctrl+0", b), .ZoomReset)
+    act(mut l, query, "reset zoom", shortcut_label(Cmd.ZoomReset, "Ctrl+0", b), .ZoomReset)
     act(mut l, query, "animations: ${onoff(app.motion)}", shortcut_label(Cmd.ToggleMotion, "Ctrl+Shift+M", b), .Motion)
     act(mut l, query, "smooth scroll: ${onoff(app.smooth)}", "", .Smooth)
-    act(mut l, query, "notifications: ${onoff(app.notify)}", "", .Notify)
-    act(mut l, query, "font ligatures: ${onoff(app.ligatures)}", "pref", .Ligatures)
-    act(mut l, query, "command-end notice: ${if app.cmd_notice_secs == 0u64 { "off" } else { "${app.cmd_notice_secs}s" }}", "", .CmdNoticeToggle)
-    act(mut l, query, "panel opens itself: ${onoff(app.auto_panel)}", "", .PanelAuto)
-    act(mut l, query, "fast fetch: ${onoff(app.fetch)}", "", .Fetch)
-    act(mut l, query, "show limits and context: ${onoff((app.ui_flags & UI_LIMIT) != 0u64)}", "", .UiToggle(UI_LIMIT))
-    act(mut l, query, "show cpu and ram: ${onoff((app.ui_flags & UI_USAGE) != 0u64)}", "", .UiToggle(UI_USAGE))
-    act(mut l, query, "show time and date: ${onoff((app.ui_flags & UI_CLOCK) != 0u64)}", "", .UiToggle(UI_CLOCK))
-    act(mut l, query, "show file name: ${onoff((app.ui_flags & UI_FILE) != 0u64)}", "", .UiToggle(UI_FILE))
-    act(mut l, query, "show lines +/-: ${onoff((app.ui_flags & UI_LINES) != 0u64)}", "", .UiToggle(UI_LINES))
-    act(mut l, query, "effect cursor trail: ${onoff((app.effects & FX_TRAIL) != 0u64)}", "", .Effect(FX_TRAIL))
-    act(mut l, query, "effect soft blink: ${onoff((app.effects & FX_BLINK) != 0u64)}", "", .Effect(FX_BLINK))
-    act(mut l, query, "effect bell and success: ${onoff((app.effects & FX_SWEEP) != 0u64)}", "", .Effect(FX_SWEEP))
-    act(mut l, query, "effect dim side cells: ${onoff((app.effects & FX_DIM) != 0u64)}", "", .Effect(FX_DIM))
-    act(mut l, query, "effect spotlight: ${onoff((app.effects & FX_SPOT) != 0u64)}", "", .Effect(FX_SPOT))
-    act(mut l, query, "effect old screen: ${onoff((app.effects & FX_CRT) != 0u64)}", "", .Effect(FX_CRT))
+    act(mut l, query, "desktop alerts: ${onoff(app.notify)}", "", .Notify)
+    act(mut l, query, "ligatures: ${onoff(app.ligatures)}", "pref", .Ligatures)
+    act(mut l, query, "command alert: ${if app.cmd_notice_secs == 0u64 { "off" } else { "${app.cmd_notice_secs}s" }}", "", .CmdNoticeToggle)
+    act(mut l, query, "auto-open diff: ${onoff(app.auto_panel)}", "", .PanelAuto)
+    act(mut l, query, "startup fetch: ${onoff(app.fetch)}", "", .Fetch)
+    act(mut l, query, "status bar: quota & ctx: ${onoff((app.ui_flags & UI_LIMIT) != 0u64)}", "", .UiToggle(UI_LIMIT))
+    act(mut l, query, "status bar: system stats: ${onoff((app.ui_flags & UI_USAGE) != 0u64)}", "", .UiToggle(UI_USAGE))
+    act(mut l, query, "status bar: clock: ${onoff((app.ui_flags & UI_CLOCK) != 0u64)}", "", .UiToggle(UI_CLOCK))
+    act(mut l, query, "status bar: git branch / file: ${onoff((app.ui_flags & UI_FILE) != 0u64)}", "", .UiToggle(UI_FILE))
+    act(mut l, query, "status bar: diff stats (+/-): ${onoff((app.ui_flags & UI_LINES) != 0u64)}", "", .UiToggle(UI_LINES))
+    act(mut l, query, "fx: cursor trail: ${onoff((app.effects & FX_TRAIL) != 0u64)}", "", .Effect(FX_TRAIL))
+    act(mut l, query, "fx: soft blink: ${onoff((app.effects & FX_BLINK) != 0u64)}", "", .Effect(FX_BLINK))
+    act(mut l, query, "fx: bell shake: ${onoff((app.effects & FX_SWEEP) != 0u64)}", "", .Effect(FX_SWEEP))
+    act(mut l, query, "fx: command fade (red/green): ${onoff((app.effects & FX_CMD_FADE) != 0u64)}", "", .Effect(FX_CMD_FADE))
+    act(mut l, query, "fx: dim inactive panes: ${onoff((app.effects & FX_DIM) != 0u64)}", "", .Effect(FX_DIM))
+    act(mut l, query, "fx: cursor spotlight: ${onoff((app.effects & FX_SPOT) != 0u64)}", "", .Effect(FX_SPOT))
+    act(mut l, query, "fx: crt scanlines: ${onoff((app.effects & FX_CRT) != 0u64)}", "", .Effect(FX_CRT))
+    act(mut l, query, "check & install update", "", .AutoUpdate)
+    act(mut l, query, "open github repo", "", .OpenRepo)
     for i in 0u64..FONT_COUNT { act(mut l, query, "font: ${font_label(i)}", "", .FontPick(i)) }
     l
 }
@@ -112,12 +120,12 @@ fn palette_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let top = if app.pal_at >= rows { app.pal_at - rows + 1u64 } else { 0u64 }
     v.col("palette", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: page, align: ui.Align.Center, pad: ui.Insets.xy(0.0, 24.0) }) { mut v =>
         v.col("pal_card", ui.Box { w: ui.Sizing.Fixed { pt: card_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
-            v.text("title", "  commands", head)
-            let typed = if app.pal_text.len() > 0u64 { "  > ${app.pal_text}_" } else { "  > _  type to search, Enter runs, Esc closes" }
+            v.text("title", "  command palette", head)
+            let typed = if app.pal_text.len() > 0u64 { "  > ${app.pal_text}_" } else { "  > _  Search commands... (Enter run, Esc close)" }
             v.row("query:${typed}", ui.Box { w: ui.Sizing.Fixed { pt: card_w - 16.0 }, h: ui.Sizing.Fixed { pt: 28.0 }, align: ui.Align.Center }) { mut v =>
                 v.text("t", typed, if app.pal_text.len() > 0u64 { card } else { muted })
             }
-            if list.len() == 0u64 { v.text("none", "  no command matches", muted) }
+            if list.len() == 0u64 { v.text("none", "  No matching commands", muted) }
             for n in 0u64..rows {
                 let i = top + n
                 if i >= list.len() { break }

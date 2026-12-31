@@ -13,7 +13,7 @@ fn any_busy(app: App) -> bool {
 /// Pane `k` asks for the user. Without the keyboard, Yuukii also sends a notification and notes the pane to show.
 fn raise_alert(mut app: App, k: u64) {
     if !app.panes[k].waits && !app.focused && app.notify {
-        app.alert = "shell ${k + 1u64} ${folder_of(app.panes[k].cwd)} waits for you"
+        app.alert = "pane ${k + 1u64} (${folder_of(app.panes[k].cwd)}) needs input"
         app.jump = app.panes[k].id + 1u64
     }
     app.panes[k].waits = true
@@ -181,7 +181,7 @@ fn current_settings(app: App) -> Settings {
     while font < 32u64 && font.to_f32() < app.font_pt { font += 1u64 }
     let tname = resolve_palette(app.theme, app.extra_themes, empty_colors()).name.clone()
     let sname = any_profile_name(app.profile, app.profiles)
-    Settings { theme: app.theme, theme_name_str: tname, font, shell: app.profile, shell_name_str: sname, motion: app.motion, sidebar: app.side_on, notify: app.notify, list: whole(app.list_w), panel: whole(app.code_w), effects: app.effects, image: app.bg_path.clone(), auto_panel: app.auto_panel, fetch: app.fetch, cursor: app.cursor, font_family: app.font_id, ui_flags: app.ui_flags, tabs_top: app.tabs_top, notify_secs: app.notify_secs, prompt: app.prompt.clone(), smooth: app.smooth, bg_opacity: app.bg_opacity, ligatures: app.ligatures, cmd_notice_secs: app.cmd_notice_secs, dropdown_hotkey: app.dropdown_hotkey.clone(), dropdown_height: app.dropdown_height, colors: app.custom_colors, shortcuts: app.raw_shortcuts.clone() }
+    Settings { theme: app.theme, theme_name_str: tname, font, shell: app.profile, shell_name_str: sname, motion: app.motion, sidebar: app.side_on, notify: app.notify, list: whole(app.list_w), panel: whole(app.code_w), effects: app.effects, image: app.bg_path.clone(), auto_panel: app.auto_panel, fetch: app.fetch, cursor: app.cursor, font_family: app.font_id, ui_flags: app.ui_flags, tabs_top: app.tabs_top, notify_secs: app.notify_secs, prompt: app.prompt.clone(), smooth: app.smooth, bg_opacity: app.bg_opacity, cmd_fade_pct: app.cmd_fade_pct, ligatures: app.ligatures, cmd_notice_secs: app.cmd_notice_secs, dropdown_hotkey: app.dropdown_hotkey.clone(), dropdown_height: app.dropdown_height, colors: app.custom_colors, shortcuts: app.raw_shortcuts.clone() }
 }
 
 fn tabs_text(app: App) -> str {
@@ -208,7 +208,7 @@ fn save(mut app: App) needs { std.sys.Fs } {
         app.saved = both
         app.seen = settings.clone()
     } catch {
-        std.sys.IoError { .. } => app.notice = "settings not saved: cannot write to %APPDATA%\\yuukii",
+        std.sys.IoError { .. } => app.notice = "Failed to save %APPDATA%\\yuukii\\settings.json",
     }
 }
 
@@ -293,6 +293,7 @@ fn load(mut app: App, keep_theme: bool, sh: ui.Window) needs { Native, ui.Window
         std.sys.write_text("${app.home}\\claude-status.ps1", CLAUDE_STATUS)?
         std.sys.write_text("${app.home}\\fetch.ps1", FETCH_PS1)?
         std.sys.write_text("${app.home}\\posh.ps1", POSH_PS1)?
+        std.sys.write_text("${app.home}\\nav.ps1", NAV_PS1)?
         // A status line of the user's own stays: these settings would take its place.
         // `home` is `%APPDATA%\\yuukii`: three folders up is the user folder.
         let mine = try {
@@ -309,6 +310,7 @@ fn load(mut app: App, keep_theme: bool, sh: ui.Window) needs { Native, ui.Window
     load_custom_profiles(mut app)
     // A `settings.txt` and a `posh.txt` of an older build are read once, until the JSON file holds them.
     let text = saved_text("${app.home}\\settings.json")
+    app.settings_err = validate_settings_json(text)
     let base = current_settings(app)
     base.prompt = plain_line(saved_text("${app.home}\\posh.txt"))
     let s = read_settings(if text.len() > 0u64 { text } else { saved_text("${app.home}\\settings.txt") }, base)
@@ -360,6 +362,7 @@ fn apply_settings(mut app: App, s: Settings, sh: ui.Window) needs { Native, ui.W
     app.prompt = s.prompt.clone()
     app.smooth = s.smooth
     app.bg_opacity = s.bg_opacity
+    app.cmd_fade_pct = s.cmd_fade_pct
     app.list_w = s.list.to_f32()
     app.code_w = s.panel.to_f32()
     set_font(mut app, s.font.to_f32(), sh)
@@ -373,6 +376,12 @@ fn reload(mut app: App, sh: ui.Window) -> bool needs { Native, ui.WindowHost, st
     let text = saved_text("${app.home}\\settings.json")
     if text.len() == 0u64 || text == app.seen { return false }
     app.seen = text.clone()
+    app.settings_err = validate_settings_json(text)
+    if app.settings_err.len() > 0u64 {
+        app.notice = "settings.json error: ${app.settings_err}"
+        app.dirty = true
+        return false
+    }
     load_extra_themes(mut app)
     load_custom_profiles(mut app)
     let auto = app.auto_panel
@@ -380,7 +389,7 @@ fn reload(mut app: App, sh: ui.Window) -> bool needs { Native, ui.WindowHost, st
     apply_settings(mut app, s, sh)
     if app.auto_panel != auto { app.code_pin = if app.auto_panel { 0u64 } else { 2u64 } }
     app.diff = ""
-    app.notice = "settings.json loaded"
+    app.notice = "reloaded settings.json"
     app.dirty = true
     true
 }
@@ -428,7 +437,7 @@ fn git(dir: str, args: [str]) -> Option<str> needs { std.sys.Process } {
 fn add_worktree(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Window) needs { Native, ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Fs, std.sys.Process } {
     let dir = match find(app, app.layout.focused()) { .Some(k) => app.panes[k].cwd.clone(), .None => "." }
     let .Some(top) = git(dir, ["rev-parse", "--show-toplevel"]) else {
-        app.notice = "no git repository here"
+        app.notice = "Not a git repository"
         return
     }
     for n in 1u64..20u64 {
@@ -440,7 +449,7 @@ fn add_worktree(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh:
             return
         }
     }
-    app.notice = "could not make a worktree"
+    app.notice = "Failed to create git worktree"
 }
 
 /// Opens the settings file in Notepad. Yuukii reads changes live.
@@ -450,6 +459,39 @@ fn open_settings(mut app: App) needs { Native, std.sys.Fs } {
     if Native.yk_open_path(std.bytes.of_str("${app.home}\\settings.json").view_of()) == 0u32 {
         app.notice = "could not open settings.json"
     }
+}
+
+/// Opens `%APPDATA%\yuukii\shaders` in Explorer, creating the folder and a README hint if missing.
+fn open_shaders_dir(mut app: App) needs { Native, std.sys.Fs } {
+    if app.home.len() == 0u64 { return }
+    let dir = "${app.home}\\shaders"
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        let hint = "${dir}\\README.txt"
+        if !there(hint) {
+            std.sys.write_text(hint, "Drop custom HLSL shaders here (e.g. custom.hlsl) and click 'reload custom shader' in Settings.\r\n")?
+        }
+    } catch { std.sys.IoError { .. } => {} }
+    if Native.yk_open_path(std.bytes.of_str(dir).view_of()) == 0u32 {
+        app.notice = "could not open shaders folder"
+    }
+}
+
+/// Hot-reloads `%APPDATA%\yuukii\shaders\custom.hlsl` if present, otherwise restores built-in shaders.
+fn reload_user_shader(mut app: App, sh: ui.Window) needs { Native, ui.WindowHost, std.sys.Fs } {
+    let custom = "${app.home}\\shaders\\custom.hlsl"
+    if app.home.len() > 0u64 && there(custom) {
+        if Native.yk_load_shader_file(sh.host_handle(), std.bytes.of_str(custom).view_of()) != 0u32 {
+            app.notice = "loaded custom.hlsl"
+        } else {
+            let _ = Native.yk_shaders(sh.host_handle())
+            app.notice = "custom.hlsl failed to compile; restored built-in shaders"
+        }
+    } else {
+        let _ = Native.yk_shaders(sh.host_handle())
+        app.notice = "reloaded built-in shaders (put custom.hlsl in shaders folder to override)"
+    }
+    app.dirty = true
 }
 
 /// Opens `%APPDATA%\yuukii\profiles.json`, creating a sample file if missing.

@@ -88,12 +88,16 @@ uint64_t yk_clip(uint8_t* out, size_t cap) {
 }
 
 uint32_t yk_shaders(uint64_t host) { (void)host; return 0; }
+uint32_t yk_load_shader_file(uint64_t host, const uint8_t* path, size_t len) { (void)host; (void)path; (void)len; return 0; }
 uint64_t yk_image(const uint8_t* path, size_t len) { (void)path; (void)len; return 0; }
 void yk_free_image(void) {}
 uint32_t yk_frame_at(uint64_t ms) { (void)ms; return 0; }
 uint32_t yk_frame(uint32_t i, uint8_t* out, size_t cap) { (void)i; (void)out; (void)cap; return 0; }
 uint32_t yk_trim_ws(void) { return 0; }
 uint64_t yk_sys_stats(uint8_t* out, size_t cap) { (void)out; (void)cap; return 0; }
+uint32_t yk_sys_dark(void) { return 1; }
+uint32_t yk_context_menu(uint32_t enable) { (void)enable; return 0; }
+uint32_t yk_context_menu_on(void) { return 0; }
 
 uint64_t yk_pick(uint64_t host, uint8_t* out, size_t cap) {
     (void)host;

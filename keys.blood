@@ -1,7 +1,7 @@
 namespace yuukii
 
 @derive(Copy, Eq, Show)
-enum Cmd { NewTab, Split, Close, NextTab, FocusLeft, FocusRight, NextTheme, ToggleMotion, NextShell, ZoomIn, ZoomOut, ZoomReset, GoTab(u64), Menu, CodePanel, Sidebar, Worktree, Edge(u64), Limits, Paste, Undo, Palette, DropDown, Detach }
+enum Cmd { NewTab, Split, Close, NextTab, FocusLeft, FocusRight, NextTheme, ToggleMotion, NextShell, ZoomIn, ZoomOut, ZoomReset, GoTab(u64), Menu, CodePanel, Sidebar, Worktree, Edge(u64), Limits, Paste, Undo, Palette, DropDown, Detach, ZoomPane, Inspector, PrevPrompt, NextPrompt, Leader }
 
 /// A custom shortcut binding loaded from `settings.json`.
 @derive(Copy, Eq)
@@ -31,6 +31,11 @@ fn cmd_name(cmd: Cmd) -> str {
         .Palette => "palette",
         .DropDown => "drop_down",
         .Detach => "detach",
+        .ZoomPane => "zoom_pane",
+        .Inspector => "inspector",
+        .PrevPrompt => "prev_prompt",
+        .NextPrompt => "next_prompt",
+        .Leader => "leader",
         _ => "",
     }
 }
@@ -60,6 +65,11 @@ fn cmd_from_name(name: str) -> Option<Cmd> {
         "palette" => .Some(Cmd.Palette),
         "drop_down" => .Some(Cmd.DropDown),
         "detach" => .Some(Cmd.Detach),
+        "zoom_pane" => .Some(Cmd.ZoomPane),
+        "inspector" => .Some(Cmd.Inspector),
+        "prev_prompt" => .Some(Cmd.PrevPrompt),
+        "next_prompt" => .Some(Cmd.NextPrompt),
+        "leader" => .Some(Cmd.Leader),
         _ => .None,
     }
 }
@@ -181,6 +191,27 @@ fn shortcut_label(cmd: Cmd, fallback: str, binds: Vec<KeyBind>) -> str {
     fallback.clone()
 }
 
+/// Maps the second key of a `Ctrl+Space` leader chord to a Yuukii command.
+fn chord_cmd(code: i32) -> Option<Cmd> {
+    let c = if code >= 65i32 && code <= 90i32 { code + 32i32 } else { code }
+    match c {
+        100i32 => .Some(Cmd.Split),
+        116i32 => .Some(Cmd.NewTab),
+        119i32 => .Some(Cmd.Close),
+        122i32 => .Some(Cmd.ZoomPane),
+        105i32 => .Some(Cmd.Inspector),
+        103i32 => .Some(Cmd.CodePanel),
+        98i32 => .Some(Cmd.Sidebar),
+        101i32 => .Some(Cmd.NextTheme),
+        109i32 => .Some(Cmd.ToggleMotion),
+        110i32 => .Some(Cmd.Worktree),
+        112i32 => .Some(Cmd.Palette),
+        91i32 => .Some(Cmd.PrevPrompt),
+        93i32 => .Some(Cmd.NextPrompt),
+        _ => .None,
+    }
+}
+
 /// Checks custom shortcuts first, then built-in shortcuts (unless overridden by a custom bind for the same command).
 fn command_for_binds(code: i32, mods: vt.KeyMods, binds: Vec<KeyBind>) -> Option<Cmd> {
     let c = if code >= 65i32 && code <= 90i32 { code + 32i32 } else { code }
@@ -212,7 +243,13 @@ fn command_for(code: i32, mods: vt.KeyMods) -> Option<Cmd> {
         if code == ui.engine.HOST_KEY_UP { return .Some(Cmd.Edge(2u64)) }
         if code == ui.engine.HOST_KEY_DOWN { return .Some(Cmd.Edge(3u64)) }
     }
+    // Alt+Up / Alt+Down jumps to the previous or next OSC 133 command prompt.
+    if mods.alt && !mods.ctrl && !shift {
+        if code == ui.engine.HOST_KEY_UP { return .Some(Cmd.PrevPrompt) }
+        if code == ui.engine.HOST_KEY_DOWN { return .Some(Cmd.NextPrompt) }
+    }
     if !mods.ctrl || mods.alt { return .None }
+    if !shift && code == 32i32 { return .Some(Cmd.Leader) }
     if code == 61i32 || code == 43i32 { return .Some(Cmd.ZoomIn) }
     if code == 45i32 { return .Some(Cmd.ZoomOut) }
     if code == 48i32 { return .Some(Cmd.ZoomReset) }
@@ -220,6 +257,7 @@ fn command_for(code: i32, mods: vt.KeyMods) -> Option<Cmd> {
     if !shift && (code == 118i32 || code == 86i32) { return .Some(Cmd.Paste) }
     if !shift && (code == 122i32 || code == 90i32) { return .Some(Cmd.Undo) }
     if !shift { return .None }
+    if code == ui.engine.HOST_KEY_ENTER { return .Some(Cmd.ZoomPane) }
     if code == ui.engine.HOST_KEY_LEFT { return .Some(Cmd.FocusLeft) }
     if code == ui.engine.HOST_KEY_RIGHT { return .Some(Cmd.FocusRight) }
     if code == ui.engine.HOST_KEY_UP { return .Some(Cmd.FocusLeft) }
@@ -238,6 +276,7 @@ fn command_for(code: i32, mods: vt.KeyMods) -> Option<Cmd> {
         119i32 => .Some(Cmd.Close),
         101i32 => .Some(Cmd.NextTheme),
         109i32 => .Some(Cmd.ToggleMotion),
+        105i32 => .Some(Cmd.Inspector),
         _ => .None,
     }
 }
