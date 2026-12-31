@@ -1,6 +1,6 @@
 # Yuukii brand identity
 
-> cleared for takeoff. no terminal delay.
+> cleared for takeoff. no TERMINAL delay.
 
 The visual book is `index.html` in this folder. This file is the same rules as text.
 

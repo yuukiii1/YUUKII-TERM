@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/readme-hero.svg?v=2" width="100%" alt="Yuukii — Cleared for takeoff. No terminal delay." />
+  <img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/readme-hero.svg?v=3" width="100%" alt="Yuukii — Cleared for takeoff. No TERMINAL delay." />
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <b>Cleared for takeoff. No terminal delay.</b><br />
+  <b>Cleared for takeoff. No TERMINAL delay.</b><br />
   Yuukii is a fast native Windows terminal written in <a href="https://github.com/blood-lang/blood">Blood</a>, Win32 C, and Direct3D 11. No Electron. No telemetry. No account.
 </p>
 

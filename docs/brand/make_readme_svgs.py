@@ -48,7 +48,7 @@ def build_hero():
     for (x, y) in sorted(flakes_w):
         wm.append(f'<rect x="{wox + x*ws}" y="{woy + y*ws}" width="{wd}" height="{wd}" fill="{FLAKE}" class="pulse"/>')
 
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="yuukii - cleared for takeoff. no terminal delay.">
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="yuukii - cleared for takeoff. no TERMINAL delay.">
   <style>
     .mono {{ font-family: "Cascadia Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }}
     .flake {{ animation: fall 2.4s steps(3, end) infinite; }}
@@ -87,7 +87,7 @@ def build_hero():
   <g>{"".join(wm)}</g>
 
   <!-- Tagline -->
-  <text x="250" y="186" class="mono" font-size="16" fill="{SNOW}">cleared for takeoff. no terminal delay.</text>
+  <text x="250" y="186" class="mono" font-size="16" fill="{SNOW}">cleared for takeoff. no <tspan fill="{FLAKE}" font-weight="700">TERMINAL</tspan> delay.</text>
   <text x="250" y="210" class="mono" font-size="13" fill="{FROST}" opacity="0.86">native windows terminal · splits, live diff, ssh, snippets, optional ai hud.</text>
   <rect x="852" y="198" width="8" height="14" fill="{FLAKE}" class="cursor"/>
 
