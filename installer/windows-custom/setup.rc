@@ -1,0 +1,6 @@
+#include "resource.h"
+
+IDI_APPICON      ICON    "..\\..\\docs\\brand\\yuukii.ico"
+IDR_YUUKII_EXE   RCDATA  "..\\..\\dist\\yuukii\\yuukii.exe"
+IDR_VCRUNTIME    RCDATA  "..\\..\\dist\\yuukii\\vcruntime140.dll"
+IDR_README       RCDATA  "..\\..\\dist\\yuukii\\README.txt"

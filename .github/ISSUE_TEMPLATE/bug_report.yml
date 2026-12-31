@@ -1,0 +1,42 @@
+name: Bug report
+description: Report something that broke in yuukii.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Short description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open yuukii
+        2. Run ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Yuukii version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: shell
+    attributes:
+      label: Shell profile
+      options:
+        - pwsh
+        - cmd
+        - bash
+        - wsl
+  - type: input
+    id: os
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2"

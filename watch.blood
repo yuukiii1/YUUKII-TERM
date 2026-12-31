@@ -266,12 +266,40 @@ function answer($lines) {
                 if (-not $c -and $ch.new -contains $x -and (Get-Item -LiteralPath (Join-Path $top $x)).Length -lt 1MB) { $c = @(@(Get-Content -LiteralPath (Join-Path $top $x)).Count, 0) }
                  $list += "$x|$(if ($c) { $c[0] } else { 0 })|$(if ($c) { $c[1] } else { 0 })" }
         }
-        if ($pick -and $ch.files -contains $pick) { $f = $pick }
-        $isNew = $ch.new -contains $f
     }
+    $rawFile = ''
+    if ($pick) {
+        $relPick = $pick
+        if ($top -and $pick.StartsWith($top, [StringComparison]::OrdinalIgnoreCase)) {
+            $relPick = $pick.Substring($top.Length).TrimStart('\', '/').Replace('\', '/')
+        }
+        if ($top -and $ch.files -contains $relPick) {
+            $f = $relPick
+        } elseif ($top -and $ch.files -contains $pick) {
+            $f = $pick
+        } elseif (Test-Path -LiteralPath $pick -PathType Leaf) {
+            $rawFile = $pick
+        }
+    }
+    $isNew = $top -and $ch.new -contains $f
     $rows = [Collections.Generic.List[string]]::new()
     $at = -1; $line = 0; $fa = 0; $fd = 0
-    if ($f) {
+    if ($rawFile) {
+        $f = $rawFile
+        $item = Get-Item -LiteralPath $rawFile
+        if ($item.Length -gt 2MB) {
+            $rows.Add('(file is larger than 2 MB)')
+        } else {
+            $ln = 1
+            foreach ($t0 in (Get-Content -LiteralPath $rawFile -ErrorAction SilentlyContinue)) {
+                if ($rows.Count -ge 8000) { $rows.Add('(the rest of the file is not shown)'); break }
+                $t = "$t0".Replace($tab, '    ') -replace '[\x00-\x1F\x7F]', ''
+                add-row $rows ('{0,3}  ' -f $ln) $t $cols "38;2;$muted" $false
+                $ln++
+            }
+        }
+        $at = 0
+    } elseif ($f) {
         $raw = if ($isNew) { git -C $top diff --no-index -U99999 -- /dev/null $f } else { git -C $top diff HEAD -U99999 -- $f }
         $in = $false; $o = 0; $w = 0
         foreach ($l in @($raw)) {

@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest an improvement for yuukii.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should yuukii do?
+      description: Describe the workflow and why it helps.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes or mockups
+      description: Links, screenshots, or related tools.

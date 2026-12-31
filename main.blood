@@ -35,7 +35,7 @@ struct Pane {
 
 /// What a click outside the work area asks for.
 @derive(Copy, Eq)
-enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose }
+enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose, SetDefault }
 
 /// The draw model. The shell sessions are linear, so `draw` cannot hold them: they sit in a separate list at the same index as `panes`.
 struct App {
@@ -896,6 +896,7 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                         choice(app, mut v, "tree", "> new worktree shell", row_w, .Worktree, 6u64)
                         choice(app, mut v, "detach", "> detach tab to window", row_w, .Detach, 7u64)
                         choice(app, mut v, "file", "> open settings file", row_w, .OpenSettings, 8u64)
+                        choice(app, mut v, "def", "> set default terminal", row_w, .SetDefault, 9u64)
                     }
                     v.col("look_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
                         v.text("lbl", "  appearance", muted)
@@ -1976,6 +1977,10 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
             app.code_pin = if app.auto_panel { 0u64 } else if app.code_open { 1u64 } else { 2u64 }
         }
         .Fetch => app.fetch = !app.fetch,
+        .SetDefault => {
+            app.open_url = "ms-settings:developers"
+            app.notice = "opened windows default terminal settings"
+        }
         .BgOpacity(percent) => app.bg_opacity = opacity(percent),
         .BgClear => {
             app.bg_path = ""
@@ -2147,8 +2152,8 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
         }
         if !open { break }
 
-        // shortcut: polls the shells, so idle output can be 50 ms late. Use a reader thread when the speed test shows it.
-        let wait_ms: u64 = if got { 0u64 } else if scene.wants_frame() || app.splash { 4u64 } else if now - last_output < 1_000_000_000u64 { 8u64 } else { 16u64 }
+        // Low-latency poll: drain immediately on output, 1 ms after active input/output, 2 ms during animation, 8 ms idle.
+        let wait_ms: u64 = if got { 0u64 } else if now - last_output < 1_500_000_000u64 { 1u64 } else if scene.wants_frame() || app.splash { 2u64 } else { 8u64 }
         let count = sh.poll(wait_ms, mut std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 64u64))
         for i in 0u64..count {
             let ev = events.get(i)
@@ -2774,7 +2779,14 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             let target = app.open_file.clone()
             app.open_file = ""
             if there(target) {
-                helper(mut helpers, "rundll32.exe", ["url.dll,FileProtocolHandler", target])
+                app.pick = target
+                app.code_pin = 1u64
+                app.code_open = true
+                app.code_stale = false
+                diff_at = after
+                relayout(mut app, mut shells, after, mut actions, mut sh)
+                ask_watcher(mut app)
+                app.dirty = true
             } else {
                 app.notice = "file not found"
             }

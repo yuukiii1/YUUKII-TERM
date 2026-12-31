@@ -4,109 +4,588 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>yuukii — a terminal for AI agents</title>
-<meta name="description" content="A Windows terminal for AI agents. See what each agent changes, and when an agent waits.">
+<meta name="description" content="A native Windows terminal for people who run more than one AI agent. Live diff panel, agent state lights, usage limits, 41 themes.">
 <meta property="og:title" content="yuukii — a terminal for AI agents">
 <meta property="og:image" content="social.png">
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="style.css">
+<script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body class="term">
+
+<!-- Exact launching splash from splash.blood (falling square-dot pieces + right-slide wordmark + leave) -->
+<div id="splash" role="dialog" aria-label="yuukii loading">
+  <canvas id="splash-canvas" width="924" height="348"></canvas>
+  <div class="splash-skip">press any key or click to enter</div>
+</div>
+
+<!-- Top chrome bar -->
 <header class="bar">
-  <a class="name" href="./">yuukii</a>
-  <span>a terminal for AI agents</span>
-  <span class="end"><a href="yuukii-win64.zip" download>download</a><a href="docs.html">guide</a></span>
+  <button type="button" class="name" id="btn-sidebar" title="fold / open sidebar">yuukii</button>
+  <button type="button" class="cell" id="btn-palette" title="command palette (Ctrl+Shift+P)">⌘ pwsh</button>
+  <span class="sep hide-sm"></span>
+  <span class="cell hide-sm" id="sys-stats">C:3% R:64MB G:1% S:12KB/s</span>
+  <span class="end">
+    <span class="cell hide-sm" id="clock">00:00</span>
+    <button type="button" class="win-btn win-min" title="replay splash" id="btn-splash">─</button>
+    <button type="button" class="win-btn win-max" title="toggle diff panel" id="btn-diff-top">□</button>
+    <a class="win-btn win-cls" href="https://github.com/yuukiii1/YUUKII-TERM" target="_blank" rel="noopener" title="open github">×</a>
+  </span>
 </header>
-<main id="screen" aria-label="yuukii" tabindex="0"><div id="out" role="log" aria-label="Terminal output"></div></main>
-<noscript><p style="padding:16px">yuukii is a Windows terminal for AI agents. <a href="yuukii-win64.zip">Download it</a> or <a href="docs.html">read the guide</a>.</p></noscript>
-<form id="form" autocomplete="off">
-  <label><span>@ visitor&gt;</span><input id="in" aria-label="Command" spellcheck="false" autocapitalize="off" enterkeyhint="go"></label>
-  <div class="chips" id="chips" aria-label="Commands"></div>
-</form>
+
+<div class="workspace">
+  <!-- Left sidebar -->
+  <aside class="sidebar" id="sidebar" aria-label="Navigation tabs">
+    <div class="side-sec">NAVIGATION</div>
+    <button type="button" class="tab" data-nav="help"><span class="tab-icon">?</span><span class="tab-text">HELP</span></button>
+    <button type="button" class="tab" data-nav="features"><span class="tab-icon">■</span><span class="tab-text">FEATURES</span></button>
+    <button type="button" class="tab" data-nav="compare"><span class="tab-icon">⇄</span><span class="tab-text">COMPARE</span></button>
+    <button type="button" class="tab" data-nav="theme"><span class="tab-icon">◆</span><span class="tab-text">THEME</span></button>
+    <button type="button" class="tab" data-nav="fastfetch"><span class="tab-icon">雪</span><span class="tab-text">FASTFETCH</span></button>
+    <button type="button" class="tab" data-nav="docs"><span class="tab-icon">≡</span><span class="tab-text">DOCUMENTATION</span></button>
+    <button type="button" class="tab" data-nav="repo"><span class="tab-icon">↗</span><span class="tab-text">REPO</span></button>
+
+    <button type="button" class="dl-solid" data-nav="download"><span>↓</span><span class="dl-label">DOWNLOAD</span></button>
+
+    <div class="side-credits">
+      <div class="side-sec" style="padding:0 0 4px">CREDITS</div>
+      <div class="credit-row"><a href="https://github.com/yuukiii1" target="_blank" rel="noopener">@DHEEEMANNN</a></div>
+      <div class="credit-row"><a href="https://github.com/anomalyco/blood" target="_blank" rel="noopener">BLOOD LANG (MIT)</a></div>
+    </div>
+  </aside>
+
+  <!-- Main interactive terminal -->
+  <section class="center">
+    <div class="pane-head">
+      <span id="pane-title">yuukii</span>
+      <span>Ctrl+Shift+P palette</span>
+    </div>
+    <main id="screen" aria-label="yuukii terminal" tabindex="0">
+      <form id="form" autocomplete="off">
+        <label class="top-prompt"><span>yuukii-term-&gt;</span><input id="in" aria-label="Command" spellcheck="false" autocapitalize="off" enterkeyhint="go" placeholder="--help"></label>
+      </form>
+      <div id="out" role="log" aria-live="polite"></div>
+    </main>
+  </section>
+
+  <!-- Right live diff panel (closed by default) -->
+  <aside class="diff-panel closed" id="diff-panel" aria-label="Diff panel">
+    <div class="diff-head">
+      <span class="diff-title" id="diff-title">main.blood</span>
+      <button type="button" class="diff-toggle" id="btn-diff" title="toggle diff panel">«</button>
+    </div>
+    <div class="diff-body" id="diff-body"></div>
+  </aside>
+</div>
+
+<!-- Command palette overlay -->
+<div id="palette" role="dialog" aria-label="Command palette">
+  <div class="pal-box">
+    <input id="pal-in" placeholder="type a command or theme..." autocomplete="off" spellcheck="false">
+    <div class="pal-list" id="pal-list"></div>
+  </div>
+</div>
+
+<script src="frames.js"></script>
+<script src="splash-data.js"></script>
 <script>
 const REPO = 'https://github.com/yuukiii1/YUUKII-TERM';
-const screen = document.getElementById('screen');
-const input = document.getElementById('in');
-const out = document.getElementById('out');
-const shot = (file, alt) => `<img src="${file}" alt="${alt}">`;
+const FRAMES = window.YUUKII_FRAMES || [];
+const SPLASH = window.YUUKII_SPLASH || { rects: [], word: [], wordW: 0 };
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// Each command: what `-help` says about it, and what it prints.
-const commands = {
-  '-help': ['show all commands', () => '<div class="cmds">' + Object.entries(commands)
-    .map(([name, c]) => `<button type="button" data-run="${name}">${name}</button><span>${c[0]}</span>`).join('') +
-    '</div><p class="muted">Type a command and press Enter, or select one.</p>'],
-  'download': ['get yuukii for Windows', () => {
-    const a = document.createElement('a'); a.href = 'yuukii-win64.zip'; a.download = ''; a.click();
-    return 'Your download starts. If it does not, <a href="yuukii-win64.zip" download>select this link</a>.' +
-      '<p>1. Unzip the folder.<br>2. Run <code>yuukii.exe</code>.<br>3. Windows can warn you, because the app is not signed. Select <b>More info</b>, then <b>Run anyway</b>.</p>' +
-      '<p class="muted">Windows 10 (1809 or later) or Windows 11, 64 bit. About 2 MB.</p>';
-  }],
-  'repo': ['open the code on GitHub', () => {
-    window.open(REPO, '_blank', 'noopener');
-    return `GitHub opens in a new tab: <a href="${REPO}" target="_blank" rel="noopener">${REPO}</a>`;
-  }],
-  'features': ['what yuukii does', () => '<p><code>■ ◆ ▲</code> each tab shows fine, waits for you, or failed.</p>' +
-    '<p><code>diff</code> the changes of the newest changed file, as the agent writes them.</p>' +
-    '<p><code>5h week ctx</code> AI limits, reset times and how full the conversation is.</p>' +
-    '<p><code>worktree</code> one for each agent, so two agents do not collide.</p>' +
-    '<p><code>drag</code> a tab out of the window to get a new window.</p>' +
-    '<p><code>themes</code> 40 and more, background pictures and GIFs, cursor trail, smooth scroll.</p>' +
-    shot('main.png', 'Two shells and the diff panel in yuukii')],
-  'keys': ['the main keyboard shortcuts', () => '<pre>Ctrl+Shift+P   command palette\nCtrl+Shift+T   new shell\nCtrl+Shift+D   split\nCtrl+Shift+W   close shell\nCtrl+Shift+N   new worktree shell\nCtrl+Shift+G   diff panel\nCtrl+Shift+E   next theme\nCtrl+Tab       next shell\nCtrl+= Ctrl+-  zoom</pre><p>All keys are in the <a href="docs.html#keys">guide</a>.</p>'],
-  'palette': ['see the command palette', () => 'Press <code>Ctrl+Shift+P</code> in the app.' + shot('palette.png', 'The command palette of yuukii')],
-  'settings': ['see the settings', () => 'Each choice is also in <code>settings.json</code>.' + shot('settings.png', 'The settings tab of yuukii')],
-  'docs': ['read the guide', () => { location.href = 'docs.html'; return 'The guide opens.'; }],
-  'about': ['the name and the idea', () => '<img class="mark" src="mark.svg" alt="The mark of snow in square dots"><p>snow settles. the work stays.</p><p class="muted">Many agents move at once. The window stays quiet, and the changes settle where you can read them.</p>'],
-  'clear': ['clear the screen', () => ''],
+const THEMES = {
+  'yuukii':       { ink:'#101114', panel:'#181a1f', line:'#262932', snow:'#e8e9ed', frost:'#9a9faa', flake:'#7aa2f7', ok:'#5fd38d', bad:'#f7768e', wait:'#e5c07b' },
+  'tokyo night':  { ink:'#11131a', panel:'#1a1d28', line:'#292e42', snow:'#e4e8f7', frost:'#959cb8', flake:'#7aa2f7', ok:'#9ece6a', bad:'#f7768e', wait:'#e0af68' },
+  'dracula':      { ink:'#13121a', panel:'#1d1b26', line:'#302c40', snow:'#f1f0f5', frost:'#a39eb8', flake:'#bd93f9', ok:'#50fa7b', bad:'#ff5555', wait:'#f1fa8c' },
+  'nord':         { ink:'#12151a', panel:'#1b2028', line:'#2e3440', snow:'#eceff4', frost:'#9aa5b6', flake:'#88c0d0', ok:'#a3be8c', bad:'#bf616a', wait:'#ebcb8b' },
+  'gruvbox':      { ink:'#141311', panel:'#1f1d19', line:'#322f29', snow:'#ebdbb2', frost:'#a89984', flake:'#fabd2f', ok:'#b8bb26', bad:'#fb4934', wait:'#fe8019' },
+  'mocha':        { ink:'#11111b', panel:'#181825', line:'#313244', snow:'#cdd6f4', frost:'#a6adc8', flake:'#cba6f7', ok:'#a6e3a1', bad:'#f38ba8', wait:'#f9e2af' },
+  'github light': { ink:'#f6f8fa', panel:'#ffffff', line:'#d0d7de', snow:'#1f2328', frost:'#59636e', flake:'#0969da', ok:'#1a7f37', bad:'#cf222e', wait:'#9a6700' },
 };
-const alias = { '--help': '-help', help: '-help', '-h': '-help', '?': '-help', github: 'repo', ls: '-help' };
+
+const DIFFS = {
+  'main.blood': [
+    ['ctx', '2773    if app.open_file.len() > 0u64 {'],
+    ['ctx', '2774        let target = app.open_file.clone()'],
+    ['ctx', '2775        app.open_file = ""'],
+    ['ctx', '2776        if there(target) {'],
+    ['del', '2777 -          helper(mut helpers, "rundll32.exe", [target])'],
+    ['add', '2777 +          app.pick = target'],
+    ['add', '2778 +          app.code_pin = 1u64'],
+    ['add', '2779 +          app.code_open = true'],
+    ['add', '2780 +          relayout(mut app, mut shells, after, mut actions, mut sh)'],
+    ['add', '2781 +          ask_watcher(mut app)'],
+    ['ctx', '2782        } else {'],
+    ['ctx', '2783            app.notice = "file not found"'],
+    ['ctx', '2784        }'],
+    ['ctx', '2785    }'],
+  ],
+  'watch.blood': [
+    ['ctx', '269    $rawFile = \'\''],
+    ['ctx', '270    if ($pick) {'],
+    ['add', '271 +      if ($top -and $ch.files -contains $relPick) {'],
+    ['add', '272 +          $f = $relPick'],
+    ['add', '273 +      } elseif (Test-Path -LiteralPath $pick -PathType Leaf) {'],
+    ['add', '274 +          $rawFile = $pick'],
+    ['add', '275 +      }'],
+    ['ctx', '276    }'],
+    ['add', '277 +  # falls back to full line-numbered file view (<= 2 MB)'],
+  ],
+  'setup.c': [
+    ['add', '  1 +  // Custom frameless native Win32 installer for yuukii'],
+    ['add', '  2 +  // Exact Ink #101114 · Panel #181A1F · Flake #7AA2F7'],
+    ['add', '  3 +  #define COL_INK   RGB(0x10, 0x11, 0x14)'],
+    ['add', '  4 +  #define COL_FLAKE RGB(0x7A, 0xA2, 0xF7)'],
+    ['add', '  5 +  // Embeds yuukii.exe, vcruntime140.dll, README.txt'],
+  ],
+};
+
+function colorizeAscii(frame) {
+  return frame.replace(/[&<>]/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;' }[ch]))
+    .replace(/(:+)/g, '<span class="side">$1</span>')
+    .replace(/(#+|%+)/g, '<span class="dim">$1</span>');
+}
+
+// Exact launching splash ported 1:1 from splash.blood
+const SPLASH_W = 154, SPLASH_H = 58, SPLASH_MS = 2500, OUTRO_MS = 550, SIDE = 30, TOP = 16, NAME_TOP = 19;
+const splash = document.getElementById('splash');
+const splashCanvas = document.getElementById('splash-canvas');
+const sctx = splashCanvas.getContext('2d');
+let splashRaf = null, splashStart = 0, splashExiting = false;
+
+function getCssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function computeSplashGrid(t) {
+  const grid = new Uint8Array(SPLASH_W * SPLASH_H);
+  for (let i = 0; i < SPLASH.rects.length; i++) {
+    const [x0, x1, y0, y1, piece] = SPLASH.rects[i];
+    if (t < piece * 60) continue;
+    const fallen = Math.floor((t - piece * 60) / 14);
+    const drop = fallen >= 42 ? 0 : 42 - fallen;
+    const flake = piece >= 7 && piece <= 10;
+    const tone = (flake || drop > 0) ? 2 : 1;
+    for (let y = y0; y <= y1; y++) {
+      if (TOP + y < drop) continue;
+      for (let x = x0; x <= x1; x++) {
+        grid[(TOP + y - drop) * SPLASH_W + SIDE + x] = tone;
+      }
+    }
+  }
+  if (t >= 900) {
+    const left = t >= 1400 ? 0 : 1400 - t;
+    const slide = Math.floor(SIDE * left * left * left / 125000000);
+    const tick = Math.floor(t / 60);
+    for (let r = 0; r < SPLASH.word.length; r++) {
+      const row = SPLASH.word[r];
+      for (let c = 0; c < row.length; c++) {
+        const mark = row[c];
+        const k = (c * 7919 + r * 1009 + tick * 613) % 9973;
+        let tone = 0;
+        if (t >= 1300 + c * 20) tone = mark === '#' ? 1 : (mark === 'o' ? 2 : 0);
+        else if (r >= 2 && r < 8 && ((k * k) % 9973) % 100 < 38) tone = 2;
+        if (tone > 0) {
+          for (let dy = 0; dy < 2; dy++) {
+            for (let dx = 0; dx < 2; dx++) {
+              const x = SIDE + 30 + c * 2 + dx + slide;
+              if (x < SPLASH_W) grid[(NAME_TOP + r * 2 + dy) * SPLASH_W + x] = tone;
+            }
+          }
+        }
+      }
+    }
+  }
+  if (t <= SPLASH_MS) return grid;
+  const lt = t - SPLASH_MS;
+  const out = new Uint8Array(SPLASH_W * SPLASH_H);
+  for (let x = 0; x < SPLASH_W; x++) {
+    const wait = x + ((x * 37) % 11) * 8;
+    const fall = lt > wait ? lt - wait : 0;
+    const down = Math.floor(fall * fall / 1500);
+    for (let y = 0; y < SPLASH_H; y++) {
+      const tone = grid[y * SPLASH_W + x];
+      if (tone === 0) continue;
+      if (tone === 2) {
+        const up = Math.floor(fall / 6);
+        const bend = Math.floor(fall * fall / 3000);
+        const side = Math.floor(fall / 9);
+        const atX = x * 2 < SPLASH_W ? (side <= x ? x - side : SPLASH_W) : x + side;
+        const atY = y + bend;
+        if (atX < SPLASH_W && atY >= up && atY - up < SPLASH_H) out[(atY - up) * SPLASH_W + atX] = 2;
+      } else if (y + down < SPLASH_H) {
+        out[(y + down) * SPLASH_W + x] = down > 6 ? 2 : 1;
+      }
+    }
+  }
+  return out;
+}
+
+function drawSplash(t) {
+  const cell = 6, dot = 5;
+  const ink = getCssVar('--ink') || '#101114';
+  const snow = getCssVar('--snow') || '#e8e9ed';
+  const flake = getCssVar('--flake') || '#7aa2f7';
+  sctx.fillStyle = ink;
+  sctx.fillRect(0, 0, splashCanvas.width, splashCanvas.height);
+  const grid = computeSplashGrid(t);
+  for (let y = 0; y < SPLASH_H; y++) {
+    for (let x = 0; x < SPLASH_W; x++) {
+      const tone = grid[y * SPLASH_W + x];
+      if (!tone) continue;
+      sctx.fillStyle = tone === 2 ? flake : snow;
+      sctx.fillRect(x * cell, y * cell, dot, dot);
+    }
+  }
+}
+
+function hideSplash() {
+  if (splashRaf) { cancelAnimationFrame(splashRaf); splashRaf = null; }
+  splash.classList.add('hide');
+  setTimeout(() => { splash.style.display = 'none'; }, 280);
+  if (matchMedia('(pointer: fine)').matches) document.getElementById('in').focus();
+}
+
+function tickSplash(now) {
+  const t = now - splashStart;
+  drawSplash(t);
+  if (t >= SPLASH_MS + OUTRO_MS) { hideSplash(); return; }
+  splashRaf = requestAnimationFrame(tickSplash);
+}
+
+function showSplash() {
+  splashExiting = false;
+  splash.style.display = 'flex';
+  requestAnimationFrame(() => splash.classList.remove('hide'));
+  splashStart = performance.now();
+  if (splashRaf) cancelAnimationFrame(splashRaf);
+  if (reduced) { drawSplash(SPLASH_MS); return; }
+  splashRaf = requestAnimationFrame(tickSplash);
+}
+
+if (SPLASH.rects.length) {
+  if (reduced) hideSplash();
+  else showSplash();
+} else {
+  hideSplash();
+}
+splash.addEventListener('click', () => {
+  if (splashExiting) { hideSplash(); return; }
+  splashExiting = true;
+  splashStart = performance.now() - SPLASH_MS;
+});
+document.addEventListener('keydown', e => {
+  if (splash.style.display !== 'none' && !splash.classList.contains('hide')) {
+    e.preventDefault();
+    if (splashExiting) hideSplash();
+    else { splashExiting = true; splashStart = performance.now() - SPLASH_MS; }
+  }
+});
+
+// Clock & subtle telemetry
+function updateClock() {
+  const d = new Date();
+  document.getElementById('clock').textContent =
+    String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+updateClock();
+setInterval(updateClock, 15000);
+if (!reduced) {
+  setInterval(() => {
+    const c = 2 + Math.floor(Math.random() * 5);
+    const r = 61 + Math.floor(Math.random() * 6);
+    const g = Math.floor(Math.random() * 3);
+    const s = 8 + Math.floor(Math.random() * 18);
+    document.getElementById('sys-stats').textContent = `C:${c}% R:${r}MB G:${g}% S:${s}KB/s`;
+  }, 2400);
+}
+
+// Diff panel
+const diffPanel = document.getElementById('diff-panel');
+const diffBody = document.getElementById('diff-body');
+const diffTitle = document.getElementById('diff-title');
+function populateDiff(file) {
+  const rows = DIFFS[file] || DIFFS['main.blood'];
+  diffTitle.textContent = file;
+  diffBody.innerHTML = rows.map(([cls, txt]) => `<div class="dline ${cls}">${txt}</div>`).join('');
+}
+function showDiff(file) {
+  populateDiff(file);
+  diffPanel.classList.remove('closed');
+  document.getElementById('btn-diff').textContent = '»';
+}
+populateDiff('main.blood');
+function toggleDiff() {
+  const closed = diffPanel.classList.toggle('closed');
+  document.getElementById('btn-diff').textContent = closed ? '«' : '»';
+}
+document.getElementById('btn-diff').addEventListener('click', toggleDiff);
+document.getElementById('btn-diff-top').addEventListener('click', toggleDiff);
+document.getElementById('btn-sidebar').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('folded'));
+document.getElementById('btn-splash').addEventListener('click', showSplash);
+document.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => showDiff(b.dataset.diff)));
+
+// Apply theme live
+function applyTheme(name) {
+  const t = THEMES[name];
+  if (!t) return false;
+  Object.entries(t).forEach(([k, v]) => document.documentElement.style.setProperty('--' + k, v));
+  return true;
+}
+
+// Terminal commands
+const out = document.getElementById('out');
+const input = document.getElementById('in');
+let activeFfTimer = null;
+
+const commands = {
+  help: ['show all commands', () => `<div class="cmds">${
+    Object.entries(commands).map(([k, v]) => `<button type="button" data-run="${k}">${k}</button><span>${v[0]}</span>`).join('')
+  }</div><p class="muted" style="margin-top:8px">Click any command, press Enter, or press Ctrl+Shift+P for the palette.</p>`],
+
+  fastfetch: ['play the 3D snow logo + specs', () => {
+    const id = 'ff-' + Date.now();
+    setTimeout(() => {
+      const el = document.getElementById(id);
+      if (!el || !FRAMES.length) return;
+      let i = 0;
+      el.innerHTML = colorizeAscii(FRAMES[0]);
+      if (activeFfTimer) clearInterval(activeFfTimer);
+      if (!reduced) activeFfTimer = setInterval(() => {
+        if (!document.body.contains(el)) { clearInterval(activeFfTimer); return; }
+        i = (i + 1) % FRAMES.length;
+        el.innerHTML = colorizeAscii(FRAMES[i]);
+      }, 85);
+    }, 0);
+    return `<div class="ff-row"><pre class="ff-art" id="${id}"></pre><div class="ff-info">
+      <span>os</span><b>windows 10/11 x64</b>
+      <span>terminal</span><b>yuukii 0.1.0</b>
+      <span>engine</span><b>blood 0.0.27 · win32 · d3d</b>
+      <span>binary</span><b>~3.8 MB native</b>
+      <span>agents</span><b>claude · codex · agy</b>
+      <span>themes</span><b>41 built-in + custom json</b>
+      <span>installer</span><b>custom frameless win32</b>
+    </div></div>`;
+  }],
+
+  features: ['what yuukii does', () =>
+    `<p><span class="ok">■</span> <span class="wait">◆</span> <span class="bad">▲</span> every tab shows fine, waits for you, or failed.</p>
+     <p><code>diff / code</code> live git diff on the right — Ctrl+click any file to open it directly inside Yuukii.</p>
+     <p><code>5h · week · ctx</code> AI limits, reset countdowns, and context gauge in one meter line.</p>
+     <p><code>Ctrl+Shift+N</code> isolated git worktree per agent so sessions never collide.</p>
+     <p><code>drag tab out</code> tear any shell into a new window.</p>
+     <div class="shots"><img src="main.png" alt="yuukii main window"><img src="demo.png" alt="yuukii split demo"></div>`],
+
+  compare: ['why yuukii is better, original & linux-native', () =>
+    `<div class="cmp-wrap">
+       <div class="cmp-hero">
+         <h2>why yuukii?</h2>
+         <p>Standard terminals treat an AI coding agent like any other text program. Once you run three agents across three repositories, you lose track of who stalled, what files changed, and how much quota is left. Yuukii puts all of that in one quiet, ~3.8 MB native window.</p>
+       </div>
+
+       <div class="cmp-sec">
+         <h3>01 / what features are our own</h3>
+         <div class="cmp-grid">
+           <div class="cmp-card"><span class="cmp-tag">status</span><h4>■ ◆ ▲ state shapes</h4><p>Every tab uses both shape and color for fine (green), waiting (amber), and failed PowerShell commands (red). No clicking through tabs to check who stalled.</p></div>
+           <div class="cmp-card"><span class="cmp-tag">code panel</span><h4>live diff + Ctrl+click viewer</h4><p>The right panel updates live with the newest git diff. Ctrl+click any file link or tagged path to open diffs or full line-numbered files inside Yuukii.</p></div>
+           <div class="cmp-card"><span class="cmp-tag">quotas</span><h4>unified AI meter line</h4><p>Tracks 5h, week, reset countdowns, and ctx % across Claude Code, Codex, and agy in one strip — no extra plugins or statuslines needed.</p></div>
+           <div class="cmp-card"><span class="cmp-tag">isolation</span><h4>one worktree per agent</h4><p>Press Ctrl+Shift+N to create a new git worktree (&lt;repo&gt;-wt&lt;n&gt;) and open a shell inside it so parallel agents never overwrite each other.</p></div>
+           <div class="cmp-card"><span class="cmp-tag">telemetry</span><h4>scoped C: R: G: S:</h4><p>Top bar readouts measure CPU, RAM, GPU, and read/write speed strictly for Yuukii and its child shells — not your whole PC.</p></div>
+           <div class="cmp-card"><span class="cmp-tag">installer</span><h4>bespoke Win32 setup</h4><p>Custom frameless native C installer with the animated square-dot mark, embedded payload, live log, PATH toggle, and Windows Installed Apps uninstaller.</p></div>
+         </div>
+       </div>
+
+       <div class="cmp-sec">
+         <h3>02 / how it is better</h3>
+         <div class="cmp-table-wrap">
+           <table>
+             <tr><th>capability</th><th>yuukii</th><th>Windows Terminal</th><th>Tabby</th></tr>
+             <tr><td><b>waiting agent alerts</b></td><td class="yk">state shapes, blinking badge, toast + taskbar jump</td><td>none</td><td>none</td></tr>
+             <tr><td><b>live git diff panel</b></td><td class="yk">built-in, wraps up to 8,000 rows</td><td>none</td><td>none</td></tr>
+             <tr><td><b>Ctrl+click file viewer</b></td><td class="yk">opens right inside code panel</td><td>external editor</td><td>external editor</td></tr>
+             <tr><td><b>AI limits &amp; context %</b></td><td class="yk">5h, week, reset timer, ctx gauge</td><td>manual plugin</td><td>manual plugin</td></tr>
+             <tr><td><b>parallel worktrees</b></td><td class="yk">one hotkey (Ctrl+Shift+N)</td><td>manual git commands</td><td>manual git commands</td></tr>
+             <tr><td><b>runtime footprint</b></td><td class="yk">~3.8 MB native Blood + Win32 + D3D</td><td>native C++ (~50+ MB RAM)</td><td>Electron (hundreds of MB)</td></tr>
+             <tr><td><b>live config reload</b></td><td class="yk">settings.json reloads in 1 s</td><td>JSON reload</td><td>GUI restart / Electron</td></tr>
+           </table>
+         </div>
+       </div>
+
+       <div class="cmp-sec">
+         <h3>03 / the linux experience on windows</h3>
+         <div class="cmp-list">
+           <div><b>one 28 px status bar</b>Replaces the thick OS titlebar and stacked tab strips with a single crisp Linux-style bar carrying shell switch, system telemetry, branch/file, and clock.</div>
+           <div><b>infinite spiral splits</b>Press Ctrl+Shift+D to tile panes like a Linux tiling WM without needing tmux. Click any side cell to promote it to main.</div>
+           <div><b>keyboard-first palette</b>Ctrl+Shift+P searches every action, theme, effect, and setting. Zero hunting through nested Windows dialogs.</div>
+           <div><b>all shells side by side</b>Run pwsh, cmd, Git Bash, and WSL together in one window, plus custom profiles from profiles.json.</div>
+           <div><b>fastfetch &amp; Oh My Posh</b>Optional 3D-spinning ASCII Yuukii mark for fastfetch and a live-preview Oh My Posh prompt theme picker.</div>
+           <div><b>square geometry &amp; HLSL shaders</b>No rounded bloat, 1 px dividers, WCAG-checked 41 themes, smooth wheel scroll, gliding cursor, cursor trail, spotlight, and CRT scanlines.</div>
+         </div>
+       </div>
+
+       <div class="dl-row">
+         <a class="btn primary" href="yuukii-installer-win64.exe" download>DOWNLOAD INSTALLER</a>
+         <a class="btn" href="docs.html">READ DOCUMENTATION</a>
+         <a class="btn" href="${REPO}" target="_blank" rel="noopener">OPEN GITHUB</a>
+       </div>
+     </div>`],
+
+  original: ['what is built from scratch', () =>
+    `<p><code>■ ◆ ▲</code> shape + color agent status lights</p>
+     <p><code>Ctrl+click</code> opens diffs or full line-numbered files inside the right panel</p>
+     <p><code>C: R: G: S:</code> telemetry scoped only to Yuukii and its child shells</p>
+     <p><code>雪 grid</code> single-grid square-dot mark, splash, and 3D spinning fastfetch logo</p>
+     <p><code>HLSL shaders</code> cursor trail, soft blink, spotlight, dim side cells, CRT lines, bell flash</p>
+     <p><code>setup.c</code> custom frameless native Win32 installer (zero deps, zero WebView2)</p>`],
+
+  customize: ['how to customize settings.json', () =>
+    `<p class="muted">All settings live in <code>%APPDATA%\\yuukii\\settings.json</code> and hot-reload within 1 second.</p>
+     <table><tr><th>area</th><th>keys</th></tr>
+     <tr><td>themes</td><td><code>theme</code> (41 built-in), <code>themes\\*.json</code>, <code>color_*</code></td></tr>
+     <tr><td>background</td><td><code>background_image</code> (PNG/GIF), <code>background_opacity</code> (0–60%)</td></tr>
+     <tr><td>type &amp; cursor</td><td><code>font</code> (8–32), <code>font_family</code>, <code>cursor</code> (block/bar/underline)</td></tr>
+     <tr><td>shells &amp; prompt</td><td><code>shell</code>, <code>profiles.json</code>, <code>prompt_theme</code> (Oh My Posh), <code>fast_fetch</code></td></tr>
+     <tr><td>effects</td><td><code>animations</code>, <code>smooth_scroll</code>, <code>cursor_trail</code>, <code>soft_blink</code>, <code>spotlight</code>, <code>old_screen</code></td></tr>
+     <tr><td>hotkeys</td><td><code>dropdown_hotkey</code>, <code>dropdown_height</code>, <code>shortcut_&lt;action&gt;</code></td></tr></table>`],
+
+  theme: ['switch live website theme', arg => {
+    const pick = (arg || '').trim().toLowerCase();
+    if (pick && applyTheme(pick)) return `<span class="ok">applied theme:</span> <code>${pick}</code>`;
+    return `<p>Click a theme to recolor this terminal live:</p><div class="theme-grid">${
+      Object.keys(THEMES).map(n => `<button type="button" class="theme-chip" data-theme="${n}">${n}</button>`).join('')
+    }</div>`;
+  }],
+
+  shots: ['view fresh screenshots', () =>
+    `<div class="shots">
+       <img src="main.png" alt="main window">
+       <img src="demo.png" alt="spiral split demo">
+       <img src="tokyo.png" alt="tokyo night theme">
+       <img src="splash.png" alt="start screen">
+       <img src="palette.png" alt="command palette">
+       <img src="settings.png" alt="settings panel">
+     </div>`],
+
+  settings: ['open settings preview', () =>
+    `<p>All choices live in <code>settings.json</code> and update live.</p><div class="shots"><img src="settings.png" alt="yuukii settings panel"></div>`],
+
+  keys: ['keyboard shortcuts', () =>
+    `<pre>Ctrl+Shift+P   command palette        Ctrl+Shift+T   new shell
+Ctrl+Shift+D   spiral split           Ctrl+Shift+N   new worktree shell
+Ctrl+Shift+W   close shell            Ctrl+Shift+S   shell profile
+Ctrl+Shift+G   code / diff panel      Ctrl+Shift+B   fold sidebar
+Ctrl+Shift+E   next theme             Ctrl+Shift+U   settings tab
+Ctrl+click     open file in panel     Ctrl+Tab       next shell</pre>`],
+
+  download: ['open latest GitHub release', () =>
+    `<p>Download the latest build for <b>Windows 10 (1809+) or 11, 64-bit</b> from GitHub Releases:</p>
+     <div class="dl-row">
+       <a class="btn primary" href="${REPO}/releases/latest" target="_blank" rel="noopener">OPEN LATEST RELEASE</a>
+       <a class="btn" href="${REPO}/releases" target="_blank" rel="noopener">ALL RELEASES</a>
+     </div>
+     <p class="muted">Unsigned build: Windows SmartScreen may ask — click More info, then Run anyway.</p>`],
+
+  repo: ['open github repository', () => {
+    window.open(REPO, '_blank', 'noopener');
+    return `Opened <a href="${REPO}" target="_blank" rel="noopener">${REPO}</a>`;
+  }],
+
+  docs: ['open the full guide', () => { location.href = 'docs.html'; return 'Opening guide...'; }],
+  clear: ['clear terminal output', () => ''],
+};
 
 const past = [];
-let at = 0;
-function run(text) {
-  const typed = text.trim();
+let histAt = 0;
+
+function run(raw) {
+  const typed = raw.trim();
   if (!typed) return;
-  past.push(typed); at = past.length;
-  const low = typed.toLowerCase();
-  const name = Object.hasOwn(alias, low) ? alias[low] : low;
-  if (name === 'clear') { out.replaceChildren(); return; }
+  past.push(typed);
+  histAt = past.length;
+  const parts = typed.split(/\s+/);
+  const name = parts[0].toLowerCase().replace(/^--?/, '');
+  const arg = parts.slice(1).join(' ');
+  const key = Object.hasOwn(commands, name) ? name : (name === 'h' || name === '?' || name === 'ls' ? 'help' : (name === 'github' ? 'repo' : ''));
+  if (key === 'clear') { out.replaceChildren(); return; }
   const entry = document.createElement('div');
   entry.className = 'entry';
   const asked = document.createElement('div');
   asked.className = 'asked';
-  asked.textContent = typed;            // never as HTML: this is what the visitor typed
-  const answer = document.createElement('div');
-  if (Object.hasOwn(commands, name)) answer.innerHTML = commands[name][1]();
-  else { answer.className = 'bad'; answer.textContent = `${typed}: no such command. Type -help.`; }
-  entry.append(asked, answer);
+  asked.textContent = typed;
+  const ans = document.createElement('div');
+  if (key) ans.innerHTML = commands[key][1](arg);
+  else { ans.className = 'bad'; ans.textContent = `${typed}: unknown command. Type help.`; }
+  entry.append(asked, ans);
   out.append(entry);
-  entry.scrollIntoView({ block: 'start' });
+  entry.scrollIntoView({ block: 'end' });
 }
 
 document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); run(input.value); input.value = ''; });
-document.addEventListener('click', e => { const b = e.target.closest('[data-run]'); if (b) run(b.dataset.run); });
-document.getElementById('chips').innerHTML = ['-help', 'download', 'repo', 'features', 'keys', 'docs']
-  .map(n => `<button type="button" data-run="${n}">${n}</button>`).join('');
+
+document.addEventListener('click', e => {
+  const nav = e.target.closest('[data-nav]');
+  if (nav) {
+    const cmd = nav.dataset.nav;
+    document.querySelectorAll('.tab').forEach(t => {
+      const on = t.dataset.nav === cmd;
+      t.classList.toggle('active', on);
+      if (on) t.setAttribute('aria-current', 'page');
+      else t.removeAttribute('aria-current');
+    });
+    document.getElementById('pane-title').textContent = `yuukii — ${cmd.toUpperCase()}`;
+    out.replaceChildren();
+    run(cmd);
+    return;
+  }
+  const r = e.target.closest('[data-run]');
+  if (r) { run(r.dataset.run); closePalette(); return; }
+  const th = e.target.closest('[data-theme]');
+  if (th) { run('theme ' + th.dataset.theme); return; }
+});
+
 input.addEventListener('keydown', e => {
-  if (e.key === 'ArrowUp' && at > 0) { input.value = past[--at]; e.preventDefault(); }
-  else if (e.key === 'ArrowDown' && at < past.length) { input.value = past[++at] || ''; e.preventDefault(); }
+  if (e.key === 'ArrowUp' && histAt > 0) { input.value = past[--histAt]; e.preventDefault(); }
+  else if (e.key === 'ArrowDown' && histAt < past.length) { input.value = past[++histAt] || ''; e.preventDefault(); }
   else if (e.key === 'Tab' && input.value) {
     const hit = Object.keys(commands).filter(n => n.startsWith(input.value.toLowerCase()));
-    if (hit.length === 1 && hit[0] !== input.value) { input.value = hit[0]; e.preventDefault(); }
+    if (hit.length === 1) { input.value = hit[0]; e.preventDefault(); }
   }
 });
 
-// The first command types itself. A visitor who starts to type keeps the prompt.
-function start() { input.value = ''; run('-help'); screen.scrollTop = 0; }
-if (matchMedia('(prefers-reduced-motion: reduce)').matches) start();
-else {
-  let n = 0;
-  const timer = setInterval(() => {
-    input.value = '-help'.slice(0, ++n);
-    if (n === 5) { clearInterval(timer); setTimeout(() => { if (input.value === '-help') start(); }, 350); }
-  }, 90);
-  input.addEventListener('keydown', () => { clearInterval(timer); if (!past.length) input.value = ''; }, { once: true });
+// Command palette (Ctrl+Shift+P)
+const palette = document.getElementById('palette');
+const palIn = document.getElementById('pal-in');
+const palList = document.getElementById('pal-list');
+function renderPalette(q) {
+  const low = (q || '').toLowerCase();
+  const items = [
+    ...Object.entries(commands).map(([k, v]) => ({ label: k, desc: v[0], run: k })),
+    ...Object.keys(THEMES).map(n => ({ label: `theme ${n}`, desc: 'switch colors live', run: `theme ${n}` })),
+  ].filter(i => !low || i.label.includes(low) || i.desc.includes(low));
+  palList.innerHTML = items.map((i, idx) =>
+    `<button type="button" class="pal-item${idx === 0 ? ' sel' : ''}" data-run="${i.run}">${i.label}<span>${i.desc}</span></button>`
+  ).join('');
 }
-if (matchMedia('(pointer: fine)').matches) input.focus();
+function openPalette() { palette.classList.add('open'); palIn.value = ''; renderPalette(''); palIn.focus(); }
+function closePalette() { palette.classList.remove('open'); }
+document.getElementById('btn-palette').addEventListener('click', openPalette);
+palIn.addEventListener('input', () => renderPalette(palIn.value));
+palIn.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closePalette();
+  else if (e.key === 'Enter') {
+    const first = palList.querySelector('.pal-item');
+    if (first) { run(first.dataset.run); closePalette(); }
+  }
+});
+palette.addEventListener('click', e => { if (e.target === palette) closePalette(); });
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); openPalette(); }
+  else if (e.ctrlKey && e.key.toLowerCase() === 'l') { e.preventDefault(); out.replaceChildren(); }
+});
+
+// Start clean: no auto-fastfetch and code panel closed by default.
+// Visitor sees a calm terminal with placeholder "--help".
 </script>
 </body>
 </html>

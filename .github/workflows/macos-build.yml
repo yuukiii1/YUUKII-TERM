@@ -1,0 +1,38 @@
+name: macOS Build (.dmg + .pkg)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood compiler
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check prerequisites
+        run: |
+          chmod +x macos-build-kit/*.sh installer/macos/*.sh
+          ./macos-build-kit/check-prereqs.sh
+
+      - name: Build macOS app, .dmg, and .pkg
+        run: |
+          ./macos-build-kit/build-macos.sh
+          VERSION="$(grep -oE 'version: "[^"]+"' package.blood | head -n1 | cut -d'"' -f2)"
+          mkdir -p dist/macos
+          hdiutil attach "dist/yuukii-${VERSION}-macos.dmg" -mountpoint /tmp/yk-mnt -nobrowse -quiet
+          cp -R /tmp/yk-mnt/yuukii.app dist/macos/yuukii.app
+          hdiutil detach /tmp/yk-mnt -quiet
+          ./installer/macos/build_pkg.sh dist/macos/yuukii.app
+
+      - name: Upload macOS installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: yuukii-macos-installers
+          path: |
+            dist/*-macos.dmg
+            dist/*-macos.pkg
