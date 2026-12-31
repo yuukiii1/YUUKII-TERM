@@ -19,7 +19,19 @@ jobs:
         shell: powershell
         run: |
           irm https://blood-lang.org/install.ps1 | iex
-          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $candidates = @(
+            "$env:LOCALAPPDATA\Programs\Blood\bin",
+            "$env:USERPROFILE\.blood\bin",
+            "$env:USERPROFILE\blood\bin"
+          )
+          $found = $candidates | Where-Object { Test-Path (Join-Path $_ "blood.exe") } | Select-Object -First 1
+          if (-not $found) {
+            $hit = Get-ChildItem -Path $env:USERPROFILE, $env:LOCALAPPDATA -Recurse -Filter "blood.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($hit) { $found = $hit.DirectoryName }
+          }
+          if (-not $found) { throw "blood.exe not found after install" }
+          Write-Host "Found blood.exe at: $found"
+          $found | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Check and test Yuukii
         shell: powershell
         run: |
