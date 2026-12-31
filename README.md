@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/brand/readme-hero.svg" width="100%" alt="Yuukii — native Windows terminal built for AI agents" />
+  <img src="docs/brand/readme-hero.svg" width="100%" alt="Yuukii — Don't wait at the terminal. Fly as you go." />
 </p>
 
 <p align="center">
@@ -20,8 +20,8 @@
 </p>
 
 <p align="center">
-  <b>Yuukii</b> is a fast, native Windows terminal built for AI coding agents — written in <a href="https://github.com/blood-lang/blood">Blood</a>, Win32 C, and Direct3D 11 HLSL.<br />
-  No Electron. No telemetry. No mandatory account.
+  <b>Don't wait at the terminal. Fly as you go.</b><br />
+  Yuukii is a fast native Windows terminal written in <a href="https://github.com/blood-lang/blood">Blood</a>, Win32 C, and Direct3D 11. No Electron. No telemetry. No account.
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@
 
 ## compare
 
-Where Yuukii stands next to popular terminals for Windows developers and AI coding workflows:
+Where Yuukii stands next to popular Windows terminals:
 
 | feature | **yuukii** | windows terminal | ghostty | wezterm | tabby | elio |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
