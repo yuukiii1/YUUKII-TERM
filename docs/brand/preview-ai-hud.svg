@@ -9,9 +9,6 @@
     <stop offset="0%" stop-color="#181A1F" stop-opacity="1"/>
     <stop offset="100%" stop-color="#101114" stop-opacity="1"/>
   </linearGradient>
-  <filter id="sh" x="-10%" y="-10%" width="120%" height="120%">
-    <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#7AA2F7" flood-opacity="0.12"/>
-  </filter>
 </defs>
 <style>
 

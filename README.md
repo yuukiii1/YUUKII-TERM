@@ -68,51 +68,51 @@ Every feature ships in `v0.1.4` today.
 
 ### 1. vertical & top bar tabs
 Switch between a folding vertical sidebar rail (full names + per-tab RAM) and a sleek horizontal top bar (`tabs_top: true`) for 100% terminal width. Middle-click closes any tab; drag a tab outside to tear it into a new window.
-<p align="center"><img src="docs/brand/preview-tabs.svg" width="100%" alt="Vertical and top bar tabs preview" /></p>
+<p align="center"><img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/preview-tabs.svg?v=2" width="100%" alt="Vertical and top bar tabs preview" /></p>
 
 ### 2. ai agent hud & live quotas
 Track **Claude Code** (`✻`), **Codex** (`⬡`), and **agy** (`✧`) simultaneously. Shape-coded lamps (`■` fine, `◆` waits, `▲` failed, `🔒` password prompt) pair with a single meter line showing `5h`, `week`, reset countdowns, and `ctx%` directly from local JSON files with zero idle PowerShell watcher.
-<p align="center"><img src="docs/brand/preview-ai-hud.svg" width="100%" alt="AI agent HUD and limits preview" /></p>
+<p align="center"><img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/preview-ai-hud.svg?v=2" width="100%" alt="AI agent HUD and limits preview" /></p>
 
 ### 3. live diff & `Ctrl+click` code panel
 The right panel streams colored git diffs (up to 8,000 wrapped rows). `Ctrl+click` any file link or tagged path (`@file`, `src/main.blood`) to open its diff or full line-numbered file right inside Yuukii without switching editors.
-<p align="center"><img src="docs/brand/preview-diff.svg" width="100%" alt="Live diff and Ctrl+click code panel preview" /></p>
+<p align="center"><img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/preview-diff.svg?v=2" width="100%" alt="Live diff and Ctrl+click code panel preview" /></p>
 
 ### 4. cross-shell arrow-key `ls` / `lsi` navigator
 Type `ls` (no arguments) or `lsi` in **`pwsh`**, **`cmd`**, **`bash`**, or **`wsl`**. Navigate folders with arrow keys, press `Shift+Enter` to enter a folder, open **`.txt` files directly in the code panel**, or run/open any script or application.
-<p align="center"><img src="docs/brand/preview-ls.svg" width="100%" alt="Cross-shell ls and lsi navigator preview" /></p>
+<p align="center"><img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/preview-ls.svg?v=2" width="100%" alt="Cross-shell ls and lsi navigator preview" /></p>
 
 ### 5. dedicated `ssh` & tunnels tab
 Click **`ssh`** between `account` and `settings` in the bottom bar (or use the collapsible sidebar groups). Yuukii automatically reads `~/.ssh/config` and `tunnels.json` for one-click SSH sessions, native Windows RDP (`mstsc.exe`), `ssh -L/-R` forwards, and `cloudflared` quick tunnels.
-<p align="center"><img src="docs/brand/preview-ssh.svg" width="100%" alt="Dedicated SSH and tunnels tab preview" /></p>
+<p align="center"><img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/preview-ssh.svg?v=2" width="100%" alt="Dedicated SSH and tunnels tab preview" /></p>
 
 ### 6. broadcast input (`Ctrl+Shift+Y`)
 Toggle broadcast mode to mirror your keystrokes live across every visible split pane — ideal for running deploys, pulls, or checks across multiple servers at once. A `[BROADCAST]` badge keeps it unmistakable.
-<p align="center"><img src="docs/brand/preview-broadcast.svg" width="100%" alt="Broadcast input preview" /></p>
+<p align="center"><img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/preview-broadcast.svg?v=2" width="100%" alt="Broadcast input preview" /></p>
 
 ### 7. command palette & reusable snippets (`Ctrl+Shift+P`)
 Run every command, theme, SSH host, tunnel, or snippet from the keyboard. Store reusable commands in `%APPDATA%\yuukii\snippets.json` with automatic `{dir}`, `{branch}`, and `{file}` placeholder expansion.
-<p align="center"><img src="docs/brand/preview-palette.svg" width="100%" alt="Command palette and snippets preview" /></p>
+<p align="center"><img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/preview-palette.svg?v=2" width="100%" alt="Command palette and snippets preview" /></p>
 
 ### 8. osc 8 link confirmation & clickfix paste guard
 Hidden phishing URLs cannot auto-open: Yuukii displays the full address before launching. Pasted commands are scanned for ClickFix patterns (`powershell -enc`, `iex(`, `curl | bash`, `mshta`, `certutil -urlcache`) and ask before running.
-<p align="center"><img src="docs/brand/preview-security.svg" width="100%" alt="OSC 8 link confirm and ClickFix paste guard preview" /></p>
+<p align="center"><img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/preview-security.svg?v=2" width="100%" alt="OSC 8 link confirm and ClickFix paste guard preview" /></p>
 
 ### 9. hlsl shaders, sliders & motion
 Custom Direct3D 11 HLSL shaders (`%APPDATA%\yuukii\shaders\custom.hlsl` hot-reload) power cursor trails, soft blink, spotlight, dim side panes, CRT scanlines, and adjustable red/green command fade intensity. Sliders stretch 12% while moving, action buttons scale to `0.97` on press, exits finish 20% faster, and seasonal 2-tone snow runs at 20 FPS (auto-off after Jan 15).
-<p align="center"><img src="docs/brand/preview-fx.svg" width="100%" alt="HLSL shaders, sliders and motion preview" /></p>
+<p align="center"><img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/preview-fx.svg?v=2" width="100%" alt="HLSL shaders, sliders and motion preview" /></p>
 
 ### 10. spiral splits, split zoom & git worktrees
 Split panes in a clean spiral (`Ctrl+Shift+D`), zoom any split to full screen (`Ctrl+Shift+Enter`), jump between OSC 133 prompts (`Alt+Up/Down`), inspect live VT state (`Ctrl+Shift+I`), or spin up an isolated git worktree (`Ctrl+Shift+N`) per agent.
-<p align="center"><img src="docs/brand/preview-splits.svg" width="100%" alt="Spiral splits, zoom and worktrees preview" /></p>
+<p align="center"><img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/preview-splits.svg?v=2" width="100%" alt="Spiral splits, zoom and worktrees preview" /></p>
 
 ### 11. self-hosted e2ee sync & mobile / linux web remote
 Export/import local backups to `Desktop\yuukii-backup.zip`, or run the zero-dependency Docker-ready `sync/server.py` ciphertext store with client AES-256-CBC push/pull (`sync-config.json`). Control commands from iOS, Android, or Linux via `sync/mobile-remote.py` (token-gated, port `8788`).
-<p align="center"><img src="docs/brand/preview-sync.svg" width="100%" alt="E2EE sync and mobile remote preview" /></p>
+<p align="center"><img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/preview-sync.svg?v=2" width="100%" alt="E2EE sync and mobile remote preview" /></p>
 
 ### 12. 41 wcag themes, oh my posh & bundled `fastfetch`
 Every theme meets 4.5:1 contrast with optional OS dark/light sync. The installer and zip bundle `fastfetch.exe`, `oh-my-posh.exe`, and `lua55.dll` with cached prompt init (`omp-cache.ps1`, ~5 ms overhead) and 5 built-in shell profiles (`pwsh`, `cmd`, `bash`, `wsl`, `nu`).
-<p align="center"><img src="docs/brand/preview-themes.svg" width="100%" alt="41 themes, Oh My Posh and fastfetch preview" /></p>
+<p align="center"><img src="https://raw.githubusercontent.com/yuukiii1/YUUKII-TERM/main/docs/brand/preview-themes.svg?v=2" width="100%" alt="41 themes, Oh My Posh and fastfetch preview" /></p>
 
 <p align="center"><img src="docs/brand/readme-divider.svg" width="100%" alt="" /></p>
 

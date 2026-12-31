@@ -9,9 +9,6 @@
     <stop offset="0%" stop-color="#181A1F" stop-opacity="1"/>
     <stop offset="100%" stop-color="#101114" stop-opacity="1"/>
   </linearGradient>
-  <filter id="sh" x="-10%" y="-10%" width="120%" height="120%">
-    <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#7AA2F7" flood-opacity="0.12"/>
-  </filter>
 </defs>
 <style>
 
@@ -41,7 +38,7 @@
 <text x="78" y="20" class="m sm">/ osc 8 link confirm &amp; clickfix guard</text>
 <text x="804" y="20" text-anchor="end" class="m xs">safe links · suspicious paste warning</text>
 
-        <rect x="34" y="54" width="366" height="150" fill="#181A1F" stroke="#FF9F43" filter="url(#sh)"/>
+        <rect x="34" y="54" width="366" height="150" fill="#181A1F" stroke="#FF9F43"/>
         <text x="52" y="80" class="w sm b">OSC 8 LINK CHECK</text>
         <text x="52" y="110" class="sm">Open link?</text>
         <text x="52" y="134" class="a sm">https://github.com/yuukiii1/YUUKII-TERM</text>
@@ -50,7 +47,7 @@
         <rect x="184" y="156" width="120" height="28" fill="#7AA2F7"/>
         <text x="244" y="174" text-anchor="middle" fill="#101114" class="sm b">Cancel (Esc)</text>
 
-        <rect x="420" y="54" width="366" height="150" fill="#181A1F" stroke="#FF5F57" filter="url(#sh)" class="pulse2"/>
+        <rect x="420" y="54" width="366" height="150" fill="#181A1F" stroke="#FF5F57" class="pulse2"/>
         <text x="438" y="80" class="e sm b">CLICKFIX PASTE GUARD</text>
         <text x="438" y="110" class="sm">Suspicious paste detected:</text>
         <text x="438" y="134" class="e sm">powershell -enc JABj... | iex</text>

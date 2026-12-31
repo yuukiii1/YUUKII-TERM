@@ -9,9 +9,6 @@
     <stop offset="0%" stop-color="#181A1F" stop-opacity="1"/>
     <stop offset="100%" stop-color="#101114" stop-opacity="1"/>
   </linearGradient>
-  <filter id="sh" x="-10%" y="-10%" width="120%" height="120%">
-    <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#7AA2F7" flood-opacity="0.12"/>
-  </filter>
 </defs>
 <style>
 
@@ -41,7 +38,7 @@
 <text x="78" y="20" class="m sm">/ command palette &amp; snippets</text>
 <text x="804" y="20" text-anchor="end" class="m xs">Ctrl+Shift+P · snippets.json · {dir} {branch}</text>
 
-        <rect x="130" y="44" width="560" height="170" fill="#181A1F" stroke="#7AA2F7" filter="url(#sh)" class="pop"/>
+        <rect x="130" y="44" width="560" height="170" fill="#181A1F" stroke="#7AA2F7" class="pop"/>
         <rect x="130" y="44" width="560" height="2" fill="#7AA2F7"/>
         <text x="150" y="70" class="a sm b">command palette</text>
         <rect x="148" y="80" width="524" height="28" fill="#101114" stroke="#252933"/>

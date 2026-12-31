@@ -58,9 +58,6 @@ def frame(title: str, subtitle: str, body: str, extra_css: str = "", h: int = 23
     <stop offset="0%" stop-color="{PANEL}" stop-opacity="1"/>
     <stop offset="100%" stop-color="{INK}" stop-opacity="1"/>
   </linearGradient>
-  <filter id="sh" x="-10%" y="-10%" width="120%" height="120%">
-    <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="{FLAKE}" flood-opacity="0.12"/>
-  </filter>
 </defs>
 <style>
 {BASE_CSS}
@@ -179,7 +176,7 @@ def make_all():
         <text x="28" y="160" class="m sm">opens immediately in the right panel</text>
         <text x="28" y="182" class="m sm">no context switch to VS Code</text>
         <g class="panel-in">
-          <rect x="466" y="42" width="340" height="174" fill="{PANEL}" stroke="{FLAKE}" filter="url(#sh)"/>
+          <rect x="466" y="42" width="340" height="174" fill="{PANEL}" stroke="{FLAKE}"/>
           <text x="480" y="62" class="a sm b">src/main.blood</text>
           <text x="794" y="62" text-anchor="end" class="ok sm">+24 <tspan class="e">-6</tspan></text>
           <rect x="466" y="70" width="340" height="1" fill="{LINE}"/>
@@ -300,7 +297,7 @@ def make_all():
         "command palette & snippets",
         "Ctrl+Shift+P · snippets.json · {dir} {branch}",
         f"""
-        <rect x="130" y="44" width="560" height="170" fill="{PANEL}" stroke="{FLAKE}" filter="url(#sh)" class="pop"/>
+        <rect x="130" y="44" width="560" height="170" fill="{PANEL}" stroke="{FLAKE}" class="pop"/>
         <rect x="130" y="44" width="560" height="2" fill="{FLAKE}"/>
         <text x="150" y="70" class="a sm b">command palette</text>
         <rect x="148" y="80" width="524" height="28" fill="{INK}" stroke="{LINE}"/>
@@ -326,7 +323,7 @@ def make_all():
         "osc 8 link confirm & clickfix guard",
         "safe links · suspicious paste warning",
         f"""
-        <rect x="34" y="54" width="366" height="150" fill="{PANEL}" stroke="{WARN}" filter="url(#sh)"/>
+        <rect x="34" y="54" width="366" height="150" fill="{PANEL}" stroke="{WARN}"/>
         <text x="52" y="80" class="w sm b">OSC 8 LINK CHECK</text>
         <text x="52" y="110" class="sm">Open link?</text>
         <text x="52" y="134" class="a sm">https://github.com/yuukiii1/YUUKII-TERM</text>
@@ -335,7 +332,7 @@ def make_all():
         <rect x="184" y="156" width="120" height="28" fill="{FLAKE}"/>
         <text x="244" y="174" text-anchor="middle" fill="{INK}" class="sm b">Cancel (Esc)</text>
 
-        <rect x="420" y="54" width="366" height="150" fill="{PANEL}" stroke="{ERR}" filter="url(#sh)" class="pulse2"/>
+        <rect x="420" y="54" width="366" height="150" fill="{PANEL}" stroke="{ERR}" class="pulse2"/>
         <text x="438" y="80" class="e sm b">CLICKFIX PASTE GUARD</text>
         <text x="438" y="110" class="sm">Suspicious paste detected:</text>
         <text x="438" y="134" class="e sm">powershell -enc JABj... | iex</text>
