@@ -9,6 +9,10 @@ Package {
             c_sources: ["native/win.c"]
             libs: ["comctl32", "shell32", "gdiplus", "comdlg32"]
         }
+        macos: Link {
+            c_sources: ["native/mac.m"]
+            libs: ["Cocoa", "AppKit"]
+        }
     }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
