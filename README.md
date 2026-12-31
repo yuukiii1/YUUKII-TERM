@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img alt="release 0.1.0" src="https://img.shields.io/badge/release-0.1.0-7AA2F7?style=flat-square&labelColor=181A1F" /></a>
+  <a href="../../releases/latest"><img alt="release 0.1.3" src="https://img.shields.io/badge/release-0.1.3-7AA2F7?style=flat-square&labelColor=181A1F" /></a>
   <img alt="windows x64" src="https://img.shields.io/badge/platform-windows%20x64-E8E9ED?style=flat-square&labelColor=181A1F" />
   <img alt="blood 0.0.27" src="https://img.shields.io/badge/built%20with-blood%200.0.27-5FD38D?style=flat-square&labelColor=181A1F" />
-  <img alt="41 themes" src="https://img.shields.io/badge/themes-41-BB9AF7?style=flat-square&labelColor=181A1F" />
-  <img alt="installer custom win32" src="https://img.shields.io/badge/installer-custom%20win32-E5C07B?style=flat-square&labelColor=181A1F" />
+  <img alt="ram ~362MB total" src="https://img.shields.io/badge/ram-~362MB%20total-5FD38D?style=flat-square&labelColor=181A1F" />
+  <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-BB9AF7?style=flat-square&labelColor=181A1F" />
 </p>
 
 <p align="center">
@@ -28,7 +28,16 @@
 
 ## preview
 
-Fresh captures from `yuukii.exe` 0.1.0 on Windows 11.
+Fresh captures from `yuukii.exe` on Windows 11.
+
+### what is new in 0.1.3
+- **Under 500 MB RAM:** Total Working Set dropped from ~642 MB to **~362 MB** with 2 PowerShell tabs (`yuukii.exe` uses **~51 MB WS**). Native C stats (`yk_sys_stats`), PDH GPU engine counter (no WMI), lazy watcher, direct AI limit JSON reads, and on-demand `git` status.
+- **Bundled out of the box:** `fastfetch.exe`, `lua55.dll`, and `oh-my-posh.exe` ship inside both the installer and zip.
+- **3.5x faster `pwsh` tabs:** `-NoProfile`, cached Oh My Posh init (`omp-cache.ps1`), UTF-8 fix, and instant first-byte tab reveal.
+- **Ghostty-inspired tools:** Split Zoom (`Ctrl+Shift+Enter`), Live Terminal Inspector (`Ctrl+Shift+I`), Leader Chords (`Ctrl+Space`), Custom HLSL Shaders (`shaders/custom.hlsl`), persistent OS Dark/Light theme sync, `settings.json` error validation, exact OSC 133 prompt jumping (`Alt+Up/Down`), and secure password prompt lamp (`🔒`).
+- **Interactive `ls` navigator:** Run `ls` (no args) or `lsi` to browse folders with arrow keys; `Shift+Enter` selects a folder and exits.
+- **Explorer integration:** Toggle **Open in Yuukii** right-click menu in Settings (no admin rights needed) for folders and `.ps1`, `.bat`, `.cmd`, `.sh`, `.py`, `.js`, `.ts`, `.rs`, `.go`, `.rb`, `.lua` scripts via `--run`.
+- **Settings search, polish & updater:** Live Settings search bar, full-width bordered bottom bar, flush tab close buttons, red/green command fade toggle + intensity slider (0–100%), top-half seasonal snow (auto-off after Jan 15), in-app GitHub Releases updater, and MIT `LICENSE`.
 
 <p align="center">
   <img src="docs/shots/main.png" alt="yuukii main window with workspace and live diff panel" width="100%" />

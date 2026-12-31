@@ -359,7 +359,7 @@ static void run_next_install_step(HWND hwnd) {
             KillTimer(hwnd, TIMER_STEP);
             g_state = STATE_DONE;
             wcscpy_s(g_status, 128, L"done  \u00B7  settings live in %APPDATA%\\yuukii");
-            add_log(L"yuukii 0.1.2 is ready.", 1);
+            add_log(L"yuukii 0.1.3 is ready.", 1);
             InvalidateRect(hwnd, NULL, FALSE);
             return;
     }
@@ -387,8 +387,20 @@ static void do_uninstall(void) {
         wchar_t p[MAX_PATH];
         swprintf_s(p, MAX_PATH, L"%s\\yuukii.exe", dir); DeleteFileW(p);
         swprintf_s(p, MAX_PATH, L"%s\\vcruntime140.dll", dir); DeleteFileW(p);
+        swprintf_s(p, MAX_PATH, L"%s\\fastfetch.exe", dir); DeleteFileW(p);
+        swprintf_s(p, MAX_PATH, L"%s\\lua55.dll", dir); DeleteFileW(p);
+        swprintf_s(p, MAX_PATH, L"%s\\oh-my-posh.exe", dir); DeleteFileW(p);
         swprintf_s(p, MAX_PATH, L"%s\\README.txt", dir); DeleteFileW(p);
         RemoveDirectoryW(dir);
+    }
+    // Remove Explorer right-click context menu entries cleanly.
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\Directory\\Background\\shell\\Yuukii");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\Directory\\shell\\Yuukii");
+    static const wchar_t *exts[] = { L".ps1", L".bat", L".cmd", L".sh", L".py", L".js", L".ts", L".rs", L".go", L".rb", L".lua" };
+    for (size_t i = 0; i < sizeof(exts) / sizeof(exts[0]); i++) {
+        wchar_t kp[256];
+        swprintf_s(kp, 256, L"Software\\Classes\\SystemFileAssociations\\%ls\\shell\\Yuukii", exts[i]);
+        RegDeleteTreeW(HKEY_CURRENT_USER, kp);
     }
     wchar_t lnk[MAX_PATH];
     if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PROGRAMS, NULL, 0, lnk))) {

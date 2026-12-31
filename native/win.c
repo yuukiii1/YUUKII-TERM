@@ -583,7 +583,7 @@ static void reg_set_shell_cmd(const wchar_t *key_path, const wchar_t *label, con
     }
 }
 
-static const wchar_t *k_yk_exts[] = { L".ps1", L".bat", L".cmd", L".sh", L".py", L".js" };
+static const wchar_t *k_yk_exts[] = { L".ps1", L".bat", L".cmd", L".sh", L".py", L".js", L".ts", L".rs", L".go", L".rb", L".lua" };
 
 // Registers or removes "Open in Yuukii" in HKCU right-click menu for folders and terminal scripts (no admin needed).
 uint32_t yk_context_menu(uint32_t enable) {
