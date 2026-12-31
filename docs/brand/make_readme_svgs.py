@@ -48,7 +48,7 @@ def build_hero():
     for (x, y) in sorted(flakes_w):
         wm.append(f'<rect x="{wox + x*ws}" y="{woy + y*ws}" width="{wd}" height="{wd}" fill="{FLAKE}" class="pulse"/>')
 
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="yuukii - snow settles. the work stays.">
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="yuukii - cleared for takeoff. no terminal delay.">
   <style>
     .mono {{ font-family: "Cascadia Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }}
     .flake {{ animation: fall 2.4s steps(3, end) infinite; }}
@@ -76,7 +76,7 @@ def build_hero():
   <rect x="1" y="2" width="{W-2}" height="30" fill="{PANEL}"/>
   <line x1="0" y1="32" x2="{W}" y2="32" stroke="{LINE}"/>
   <text x="20" y="21" class="mono" font-size="12" fill="{SNOW}">yuukii</text>
-  <text x="80" y="21" class="mono" font-size="12" fill="{FROST}">0.1.0  ·  windows x64  ·  blood 0.0.27</text>
+  <text x="80" y="21" class="mono" font-size="12" fill="{FROST}">0.1.4  ·  windows 11  ·  macOS coming soon</text>
   <text x="{W-92}" y="21" class="mono" font-size="12" fill="{WARN}">─</text>
   <text x="{W-62}" y="21" class="mono" font-size="12" fill="{ADDED}">□</text>
   <text x="{W-32}" y="21" class="mono" font-size="12" fill="{REMOVED}">×</text>
@@ -87,19 +87,19 @@ def build_hero():
   <g>{"".join(wm)}</g>
 
   <!-- Tagline -->
-  <text x="250" y="186" class="mono" font-size="16" fill="{FROST}">snow settles. the work stays.</text>
-  <text x="250" y="210" class="mono" font-size="13" fill="{FROST}" opacity="0.78">a quiet terminal for people who run more than one AI agent.</text>
-  <rect x="752" y="198" width="8" height="14" fill="{FLAKE}" class="cursor"/>
+  <text x="250" y="186" class="mono" font-size="16" fill="{SNOW}">cleared for takeoff. no terminal delay.</text>
+  <text x="250" y="210" class="mono" font-size="13" fill="{FROST}" opacity="0.86">native windows terminal · splits, live diff, ssh, snippets, optional ai hud.</text>
+  <rect x="852" y="198" width="8" height="14" fill="{FLAKE}" class="cursor"/>
 
   <!-- Bottom status bar -->
   <rect x="1" y="{H-29}" width="{W-2}" height="28" fill="{PANEL}"/>
   <line x1="0" y1="{H-29}" x2="{W}" y2="{H-29}" stroke="{LINE}"/>
   <text x="20" y="{H-11}" class="mono" font-size="11.5" fill="{ADDED}">■</text>
-  <text x="34" y="{H-11}" class="mono" font-size="11.5" fill="{SNOW}">claude</text>
-  <text x="96" y="{H-11}" class="mono" font-size="11.5" fill="{WARN}">◆</text>
-  <text x="110" y="{H-11}" class="mono" font-size="11.5" fill="{SNOW}">codex waits</text>
-  <text x="206" y="{H-11}" class="mono" font-size="11.5" fill="{FLAKE}">✧</text>
-  <text x="220" y="{H-11}" class="mono" font-size="11.5" fill="{SNOW}">agy</text>
+  <text x="34" y="{H-11}" class="mono" font-size="11.5" fill="{SNOW}">pwsh</text>
+  <text x="80" y="{H-11}" class="mono" font-size="11.5" fill="{FLAKE}">⌘</text>
+  <text x="94" y="{H-11}" class="mono" font-size="11.5" fill="{SNOW}">ssh</text>
+  <text x="130" y="{H-11}" class="mono" font-size="11.5" fill="{WARN}">◆</text>
+  <text x="144" y="{H-11}" class="mono" font-size="11.5" fill="{SNOW}">ls/lsi</text>
   <text x="{W-220}" y="{H-11}" class="mono" font-size="11.5" fill="{ADDED}">+42</text>
   <text x="{W-182}" y="{H-11}" class="mono" font-size="11.5" fill="{REMOVED}">-9</text>
   <text x="{W-148}" y="{H-11}" class="mono" font-size="11.5" fill="{LINE}">│</text>

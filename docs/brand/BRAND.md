@@ -1,14 +1,14 @@
 # Yuukii brand identity
 
-> snow settles. the work stays.
+> cleared for takeoff. no terminal delay.
 
 The visual book is `index.html` in this folder. This file is the same rules as text.
 
 ## 1. Core
-- **What it is:** a Windows terminal for AI agents. It shows what each agent changes, and when an agent waits.
-- **Who it is for:** people who run more than one agent at the same time.
-- **Idea:** many agents move at once. The window stays quiet, and the changes settle where you can read them.
-- **Character:** quiet, exact, square. It is not playful, loud or futuristic.
+- **What it is:** a fast native Windows terminal built in Blood, Win32 C, and Direct3D 11. Tabs, splits, live diffs, SSH, tunnels, snippets, and optional AI quota meters in one quiet window.
+- **Who it is for:** developers who want a fast, zero-bloat terminal without Electron, telemetry, or forced accounts.
+- **Idea:** cleared for takeoff. no terminal delay. No slow startup, no context switching, no clutter.
+- **Character:** quiet, exact, square. Crisp contrast, single-grey hierarchy, restrained accent.
 
 ## 2. Name
 - Write `yuukii`, in lower case, also at the start of a sentence where possible.
