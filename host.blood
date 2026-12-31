@@ -300,6 +300,9 @@ fn load(mut app: App, keep_theme: bool, sh: ui.Window) needs { Native, ui.Window
         if !there("${app.home}\\snippets.json") {
             std.sys.write_text("${app.home}\\snippets.json", SAMPLE_SNIPPETS)?
         }
+        if !there("${app.home}\\tunnels.json") {
+            std.sys.write_text("${app.home}\\tunnels.json", SAMPLE_TUNNELS)?
+        }
         // A status line of the user's own stays: these settings would take its place.
         // `home` is `%APPDATA%\\yuukii`: three folders up is the user folder.
         let mine = try {
@@ -315,6 +318,7 @@ fn load(mut app: App, keep_theme: bool, sh: ui.Window) needs { Native, ui.Window
     load_extra_themes(mut app)
     load_custom_profiles(mut app)
     load_snippets(mut app)
+    load_tunnels(mut app)
     load_ssh_hosts(mut app)
     // A `settings.txt` and a `posh.txt` of an older build are read once, until the JSON file holds them.
     let text = saved_text("${app.home}\\settings.json")
@@ -394,6 +398,7 @@ fn reload(mut app: App, sh: ui.Window) -> bool needs { Native, ui.WindowHost, st
     load_extra_themes(mut app)
     load_custom_profiles(mut app)
     load_snippets(mut app)
+    load_tunnels(mut app)
     load_ssh_hosts(mut app)
     let auto = app.auto_panel
     let s = read_settings(text, current_settings(app))
@@ -509,6 +514,25 @@ fn reload_user_shader(mut app: App, sh: ui.Window) needs { Native, ui.WindowHost
 fn load_snippets(mut app: App) needs { std.sys.Fs } {
     if app.home.len() == 0u64 { return }
     app.snippets = parse_snippets(saved_text("${app.home}\\snippets.json"))
+}
+
+/// Loads RDP and NAT tunnel definitions from `%APPDATA%\yuukii\tunnels.json`.
+fn load_tunnels(mut app: App) needs { std.sys.Fs } {
+    if app.home.len() == 0u64 { return }
+    app.tunnels = parse_tunnels(saved_text("${app.home}\\tunnels.json"))
+}
+
+/// Opens `%APPDATA%\yuukii\tunnels.json`, creating a sample file if missing.
+fn open_tunnels_file(mut app: App) needs { Native, std.sys.Fs } {
+    if app.home.len() == 0u64 { return }
+    let path = "${app.home}\\tunnels.json"
+    try {
+        std.sys.Fs.make_dir_all(app.home)?
+        if !there(path) { std.sys.write_text(path, SAMPLE_TUNNELS)? }
+    } catch { std.sys.IoError { .. } => {} }
+    if Native.yk_open_path(std.bytes.of_str(path).view_of()) == 0u32 {
+        app.notice = "could not open tunnels.json"
+    }
 }
 
 /// Auto-loads SSH host aliases from `~/.ssh/config` into `app.ssh_hosts`.

@@ -49,8 +49,12 @@ fn commands(app: App, query: str) -> Vec<Act> {
     act(mut l, query, "toggle drop-down terminal", shortcut_label(Cmd.DropDown, app.dropdown_hotkey, b), .DropDown)
     act(mut l, query, "broadcast input: ${onoff(app.broadcast)}", shortcut_label(Cmd.Broadcast, "Ctrl+Shift+Y", b), .Broadcast)
     act(mut l, query, "edit snippets.json", "", .OpenSnippets)
+    act(mut l, query, "edit tunnels.json (RDP / NAT)", "", .OpenTunnels)
     act(mut l, query, "export backup vault (Desktop)", "", .ExportVault)
     act(mut l, query, "import backup vault (Desktop)", "", .ImportVault)
+    act(mut l, query, "e2ee sync push", "sync", .E2eePush)
+    act(mut l, query, "e2ee sync pull", "sync", .E2eePull)
+    for i in 0u64..app.tunnels.len() { act(mut l, query, "tunnel: ${app.tunnels[i].name}", app.tunnels[i].kind, .RunTunnel(i)) }
     for i in 0u64..app.snippets.len() { act(mut l, query, "snippet: ${app.snippets[i].name}", "run", .RunSnippet(i)) }
     for i in 0u64..app.ssh_hosts.len() { act(mut l, query, "ssh: ${app.ssh_hosts[i]}", "connect", .OpenSsh(i)) }
     act(mut l, query, "next tab", shortcut_label(Cmd.NextTab, "Ctrl+Tab", b), .Do(Cmd.NextTab))

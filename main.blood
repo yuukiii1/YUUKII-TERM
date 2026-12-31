@@ -41,7 +41,7 @@ struct Pane {
 
 /// What a click outside the work area asks for.
 @derive(Copy, Eq)
-enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), CmdFadeIntensity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose, SetDefault, AutoUpdate, OpenRepo, OpenShadersDir, ReloadShaders, ThemeSync, Inspector, ZoomPane, SetSearch, ClearSearch, ToggleSsh, OpenSsh(u64), RunSnippet(u64), OpenSnippets, ExportVault, ImportVault, Broadcast }
+enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), CmdFadeIntensity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose, SetDefault, AutoUpdate, OpenRepo, OpenShadersDir, ReloadShaders, ThemeSync, Inspector, ZoomPane, SetSearch, ClearSearch, ToggleSsh, OpenSsh(u64), RunSnippet(u64), OpenSnippets, ExportVault, ImportVault, Broadcast, OpenTunnels, RunTunnel(u64), E2eePush, E2eePull }
 
 /// The draw model. The shell sessions are linear, so `draw` cannot hold them: they sit in a separate list at the same index as `panes`.
 struct App {
@@ -235,6 +235,7 @@ bg_opacity: u64,
     pending_url: str,
     paste_warn: str,
     vault_req: u64,
+    tunnels: Vec<Tunnel>,
 }
 
 const LIGHT_GREEN: u32 = 0x3FD07Au32
@@ -977,10 +978,13 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                         set_choice(app, mut v, "tdir", "> open themes/", row_w, .OpenThemesDir, 4u64)
                         set_choice(app, mut v, "prof", "> edit profiles.json", row_w, .OpenProfiles, 5u64)
                         set_choice(app, mut v, "snip", "> edit snippets.json", row_w, .OpenSnippets, 5u64)
+                        set_choice(app, mut v, "tunn", "> edit tunnels.json (RDP / NAT)", row_w, .OpenTunnels, 5u64)
                         set_choice(app, mut v, "bcast", "> broadcast input: ${onoff(app.broadcast)}   Ctrl+Shift+Y", row_w, .Broadcast, 6u64)
                         set_choice(app, mut v, "quake", "> quake drop-down   ${app.dropdown_hotkey}", row_w, .DropDown, 6u64)
                         set_choice(app, mut v, "vexp", "> export backup vault (Desktop)", row_w, .ExportVault, 7u64)
                         set_choice(app, mut v, "vimp", "> import backup vault (Desktop)", row_w, .ImportVault, 7u64)
+                        set_choice(app, mut v, "spush", "> e2ee sync push (sync-config.json)", row_w, .E2eePush, 8u64)
+                        set_choice(app, mut v, "spull", "> e2ee sync pull (sync-config.json)", row_w, .E2eePull, 8u64)
                         set_choice(app, mut v, "tree", "> new git worktree", row_w, .Worktree, 6u64)
                         set_choice(app, mut v, "detach", "> detach pane to window", row_w, .Detach, 7u64)
                         set_choice(app, mut v, "file", "> edit settings.json", row_w, .OpenSettings, 8u64)
@@ -2267,6 +2271,43 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
         .OpenSettings => open_settings(mut app),
         .OpenProfiles => open_profiles_file(mut app),
         .OpenSnippets => open_snippets_file(mut app),
+        .OpenTunnels => open_tunnels_file(mut app),
+        .RunTunnel(i) => {
+            if i < app.tunnels.len() {
+                let tn = app.tunnels[i].clone()
+                if tn.kind == "rdp" {
+                    app.notice = "launching rdp: ${tn.target}"
+                    let _ = Native.yk_open_path(std.bytes.of_str("rdp://${tn.target}").view_of())
+                } else {
+                    let dir = match find(app, app.layout.focused()) { .Some(fk) => app.panes[fk].cwd.clone(), .None => app.user_home.clone() }
+                    let id = app.layout.add()
+                    add_pane(mut app, mut shells, id, app.profile, dir, mut sh)
+                    if app.panes.len() > 0u64 {
+                        let k = app.panes.len() - 1u64
+                        let cmd = if tn.kind == "ssh-local" {
+                            "ssh -N -L ${tn.target}\r"
+                        } else if tn.kind == "ssh-remote" {
+                            "ssh -N -R ${tn.target}\r"
+                        } else {
+                            "cloudflared tunnel --url ${tn.target}\r"
+                        }
+                        try { let _ = shells[k].send(std.bytes.of_str(cmd).view_of())? } catch { std.sys.IoError { .. } => {} }
+                    }
+                }
+                app.menu = 0u64
+                app.dirty = true
+            }
+        }
+        .E2eePush => {
+            app.vault_req = 3u64
+            app.notice = "encrypting & pushing config to sync server..."
+            app.dirty = true
+        }
+        .E2eePull => {
+            app.vault_req = 4u64
+            app.notice = "pulling & decrypting config from sync server..."
+            app.dirty = true
+        }
         .ToggleSsh => {
             app.ssh_open = !app.ssh_open
             app.dirty = true
@@ -3366,7 +3407,8 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             if app.home.len() > 0u64 {
                 try { std.sys.write_text("${app.home}\\update-status.txt", "")? } catch { std.sys.IoError { .. } => {} }
             }
-            helper(mut helpers, "powershell.exe", ["-NoProfile", "-NoLogo", "-ExecutionPolicy", "Bypass", "-Command", if mode == 1u64 { VAULT_EXPORT_PS1 } else { VAULT_IMPORT_PS1 }])
+            let script = if mode == 1u64 { VAULT_EXPORT_PS1 } else if mode == 2u64 { VAULT_IMPORT_PS1 } else if mode == 3u64 { E2EE_PUSH_PS1 } else { E2EE_PULL_PS1 }
+            helper(mut helpers, "powershell.exe", ["-NoProfile", "-NoLogo", "-ExecutionPolicy", "Bypass", "-Command", script])
         }
         if app.open_file.len() > 0u64 {
             let target = app.open_file.clone()
@@ -3794,6 +3836,7 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         pending_url: "",
         paste_warn: "",
         vault_req: 0u64,
+        tunnels: Vec.new<Tunnel>(),
     }
     app.code = code_view_sb(app, 1u64, 1u64, 0u64)
     let shells: Vec<ui.terminal.LocalSession> = Vec.new<ui.terminal.LocalSession>()

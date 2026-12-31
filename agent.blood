@@ -321,11 +321,56 @@ fn is_suspicious_paste(text: str) -> bool {
         || (std.text.contains(s, "wget ") && (std.text.contains(s, "| sh") || std.text.contains(s, "| bash")))
 }
 
-/// Local backup vault script: zips Yuukii config, snippets, profiles, tabs, and themes to Desktop/yuukii-backup.zip.
-pub const VAULT_EXPORT_PS1: str = r#"$src = Join-Path $env:APPDATA 'yuukii'; $dst = Join-Path ([Environment]::GetFolderPath('Desktop')) 'yuukii-backup.zip'; $tmp = Join-Path $env:TEMP ('yk-vault-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force -Path $tmp | Out-Null; foreach ($f in 'settings.json','profiles.json','snippets.json','tabs.txt') { $p = Join-Path $src $f; if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $tmp -Force } }; $td = Join-Path $src 'themes'; if (Test-Path -LiteralPath $td) { Copy-Item -LiteralPath $td -Destination (Join-Path $tmp 'themes') -Recurse -Force }; if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Force }; Compress-Archive -Path (Join-Path $tmp '*') -DestinationPath $dst -Force; Remove-Item -LiteralPath $tmp -Recurse -Force; Set-Content -LiteralPath (Join-Path $src 'update-status.txt') -Value 'saved backup vault to Desktop\yuukii-backup.zip' -Encoding UTF8"#
+/// Local backup vault script: zips Yuukii config, snippets, profiles, tunnels, tabs, and themes to Desktop/yuukii-backup.zip.
+pub const VAULT_EXPORT_PS1: str = r#"$src = Join-Path $env:APPDATA 'yuukii'; $dst = Join-Path ([Environment]::GetFolderPath('Desktop')) 'yuukii-backup.zip'; $tmp = Join-Path $env:TEMP ('yk-vault-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force -Path $tmp | Out-Null; foreach ($f in 'settings.json','profiles.json','snippets.json','tunnels.json','tabs.txt') { $p = Join-Path $src $f; if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $tmp -Force } }; $td = Join-Path $src 'themes'; if (Test-Path -LiteralPath $td) { Copy-Item -LiteralPath $td -Destination (Join-Path $tmp 'themes') -Recurse -Force }; if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Force }; Compress-Archive -Path (Join-Path $tmp '*') -DestinationPath $dst -Force; Remove-Item -LiteralPath $tmp -Recurse -Force; Set-Content -LiteralPath (Join-Path $src 'update-status.txt') -Value 'saved backup vault to Desktop\yuukii-backup.zip' -Encoding UTF8"#
 
 /// Restores Desktop/yuukii-backup.zip back into %APPDATA%\yuukii.
 pub const VAULT_IMPORT_PS1: str = r#"$src = Join-Path ([Environment]::GetFolderPath('Desktop')) 'yuukii-backup.zip'; $dst = Join-Path $env:APPDATA 'yuukii'; if (Test-Path -LiteralPath $src) { Expand-Archive -LiteralPath $src -DestinationPath $dst -Force; Set-Content -LiteralPath (Join-Path $dst 'update-status.txt') -Value 'restored backup vault from Desktop\yuukii-backup.zip' -Encoding UTF8 } else { Set-Content -LiteralPath (Join-Path $dst 'update-status.txt') -Value 'Desktop\yuukii-backup.zip not found' -Encoding UTF8 }"#
+
+/// A remote desktop or NAT tunnel entry loaded from `%APPDATA%\yuukii\tunnels.json`.
+pub struct Tunnel { name: str, kind: str, target: str }
+
+pub const SAMPLE_TUNNELS: str = "{\n  \"name\": \"local rdp sample\",\n  \"kind\": \"rdp\",\n  \"target\": \"localhost:3389\"\n}\n{\n  \"name\": \"ssh local forward\",\n  \"kind\": \"ssh-local\",\n  \"target\": \"8080:localhost:8080 user@host\"\n}\n{\n  \"name\": \"cloudflare quick tunnel\",\n  \"kind\": \"cloudflared\",\n  \"target\": \"http://localhost:3000\"\n}\n"
+
+fn parse_tunnels(text: str) -> Vec<Tunnel> {
+    let out: Vec<Tunnel> = Vec.new<Tunnel>()
+    let name = ""
+    let kind = "rdp"
+    let target = ""
+    let in_obj = false
+    for raw in split(text, '\n') {
+        let line = plain_line(raw)
+        if line.len() == 0u64 { continue }
+        if std.text.contains(line, "{") {
+            in_obj = true
+            name = ""
+            kind = "rdp"
+            target = ""
+        }
+        let pair = split(flat_line(line), '=')
+        if pair.len() >= 2u64 {
+            let k = pair[0u64]
+            let v = pair[1u64].clone()
+            for i in 2u64..pair.len() { v = "${v}=${pair[i]}" }
+            if k == "name" { name = v }
+            else if k == "kind" && v.len() > 0u64 { kind = v }
+            else if k == "target" { target = v }
+        }
+        if std.text.contains(line, "}") && in_obj {
+            in_obj = false
+            if name.len() > 0u64 && target.len() > 0u64 && out.len() < 32u64 {
+                out.push(Tunnel { name: name.clone(), kind: kind.clone(), target: target.clone() })
+            }
+        }
+    }
+    out
+}
+
+/// Encrypts local Yuukii config zip with AES-256-CBC (PBKDF2) and PUTs ciphertext to the self-hosted sync server.
+pub const E2EE_PUSH_PS1: str = r#"$src = Join-Path $env:APPDATA 'yuukii'; $st = Join-Path $src 'update-status.txt'; $cfgPath = Join-Path $src 'sync-config.json'; if (-not (Test-Path -LiteralPath $cfgPath)) { Set-Content -LiteralPath $st -Value 'create %APPDATA%\yuukii\sync-config.json (url, token, passphrase)' -Encoding UTF8; exit 0 }; $cfg = Get-Content -Raw -LiteralPath $cfgPath | ConvertFrom-Json; $tmp = Join-Path $env:TEMP ('yk-e2ee-' + [guid]::NewGuid().ToString('N')); $zip = "$tmp.zip"; New-Item -ItemType Directory -Force -Path $tmp | Out-Null; foreach ($f in 'settings.json','profiles.json','snippets.json','tunnels.json','tabs.txt') { $p = Join-Path $src $f; if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $tmp -Force } }; Compress-Archive -Path (Join-Path $tmp '*') -DestinationPath $zip -Force; $plain = [IO.File]::ReadAllBytes($zip); $salt = New-Object byte[] 16; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($salt); $kdf = New-Object Security.Cryptography.Rfc2898DeriveBytes($cfg.passphrase, $salt, 100000); $aes = [Security.Cryptography.Aes]::Create(); $aes.Key = $kdf.GetBytes(32); $aes.IV = $kdf.GetBytes(16); $enc = $aes.CreateEncryptor().TransformFinalBlock($plain, 0, $plain.Length); $blob = New-Object byte[] ($salt.Length + $enc.Length); [Buffer]::BlockCopy($salt, 0, $blob, 0, $salt.Length); [Buffer]::BlockCopy($enc, 0, $blob, $salt.Length, $enc.Length); $hdr = @{ Authorization = ('Bearer ' + $cfg.token) }; try { Invoke-RestMethod -Method Put -Uri $cfg.url -Headers $hdr -Body $blob -ContentType 'application/octet-stream' | Out-Null; Set-Content -LiteralPath $st -Value 'e2ee sync push complete' -Encoding UTF8 } catch { Set-Content -LiteralPath $st -Value ('e2ee push failed: ' + $_.Exception.Message) -Encoding UTF8 }; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue"#
+
+/// GETs ciphertext from the self-hosted sync server, decrypts locally with AES-256-CBC (PBKDF2), and restores config.
+pub const E2EE_PULL_PS1: str = r#"$src = Join-Path $env:APPDATA 'yuukii'; $st = Join-Path $src 'update-status.txt'; $cfgPath = Join-Path $src 'sync-config.json'; if (-not (Test-Path -LiteralPath $cfgPath)) { Set-Content -LiteralPath $st -Value 'create %APPDATA%\yuukii\sync-config.json (url, token, passphrase)' -Encoding UTF8; exit 0 }; $cfg = Get-Content -Raw -LiteralPath $cfgPath | ConvertFrom-Json; $zip = Join-Path $env:TEMP ('yk-pull-' + [guid]::NewGuid().ToString('N') + '.zip'); $hdr = @{ Authorization = ('Bearer ' + $cfg.token) }; try { Invoke-WebRequest -Uri $cfg.url -Headers $hdr -OutFile $zip -UseBasicParsing; $blob = [IO.File]::ReadAllBytes($zip); $salt = New-Object byte[] 16; [Buffer]::BlockCopy($blob, 0, $salt, 0, 16); $enc = New-Object byte[] ($blob.Length - 16); [Buffer]::BlockCopy($blob, 16, $enc, 0, $enc.Length); $kdf = New-Object Security.Cryptography.Rfc2898DeriveBytes($cfg.passphrase, $salt, 100000); $aes = [Security.Cryptography.Aes]::Create(); $aes.Key = $kdf.GetBytes(32); $aes.IV = $kdf.GetBytes(16); $plain = $aes.CreateDecryptor().TransformFinalBlock($enc, 0, $enc.Length); [IO.File]::WriteAllBytes($zip, $plain); Expand-Archive -LiteralPath $zip -DestinationPath $src -Force; Set-Content -LiteralPath $st -Value 'e2ee sync pull complete' -Encoding UTF8 } catch { Set-Content -LiteralPath $st -Value ('e2ee pull failed: ' + $_.Exception.Message) -Encoding UTF8 }; Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue"#
 
 /// True when a terminal line looks like a hidden password / secret prompt (Ghostty secure-input indicator).
 fn is_password_prompt(raw: str) -> bool {
