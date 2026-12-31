@@ -458,8 +458,9 @@ pub const CLAUDE_SETTINGS: str = r#"{"preferredNotifChannel":"terminal_bell"}"#
 pub const REPO_URL: str = "https://github.com/yuukiii1/YUUKII-TERM"
 pub const APP_VERSION: str = "0.1.5"
 
-/// Hidden PowerShell script that checks GitHub Releases for a newer installer, downloads it, and launches it.
-/// Writes its outcome to `%TEMP%\yuukii-update-status.txt` so Yuukii shows it in the bottom notice bar.
+/// Hidden PowerShell script that checks GitHub Releases for a newer installer and streams it with live percent progress.
+/// Writes structured status (`downloading|tag|pct`, `launch|tag|path`, `latest|tag|0`, `error|msg|0`) to `%APPDATA%\yuukii\update-status.txt`
+/// so Yuukii renders a full-width bottom progress bar and launches the installer from its own foreground GUI process.
 pub const UPDATE_SCRIPT: str = r#"$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $statusFile = Join-Path $env:APPDATA 'yuukii\update-status.txt'
@@ -468,17 +469,45 @@ try {
     $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/yuukiii1/YUUKII-TERM/releases/latest' -Headers @{ 'User-Agent' = 'Yuukii-Updater' }
     $tag = [string]$rel.tag_name
     $asset = $rel.assets | Where-Object { $_.name -like '*installer-win64.exe' } | Select-Object -First 1
-    if ($tag -eq $cur -or -not $asset) {
-        [IO.File]::WriteAllText($statusFile, "you are on the latest build ($tag)")
+    if (-not $asset -or $tag -eq $cur) {
+        [IO.File]::WriteAllText($statusFile, "latest|$tag|0")
         exit 0
     }
-    [IO.File]::WriteAllText($statusFile, "downloading update $tag...")
-    $out = Join-Path $env:TEMP 'yuukii-update.exe'
-    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $out -UseBasicParsing
-    [IO.File]::WriteAllText($statusFile, "launching installer for $tag")
-    Start-Process -FilePath $out
+    $out = Join-Path $env:TEMP ("yuukii-update-" + $tag + ".exe")
+    if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
+    $req = [System.Net.HttpWebRequest]::Create([string]$asset.browser_download_url)
+    $req.UserAgent = 'Yuukii-Updater'
+    $req.AllowAutoRedirect = $true
+    $resp = $req.GetResponse()
+    $total = [int64]$resp.ContentLength
+    if ($total -le 0) { $total = [int64]$asset.size }
+    $inStream = $resp.GetResponseStream()
+    $outStream = [IO.File]::Create($out)
+    $buf = New-Object byte[] 65536
+    $got = [int64]0
+    $lastPct = -1
+    $lastTick = [Environment]::TickCount
+    [IO.File]::WriteAllText($statusFile, "downloading|$tag|0")
+    try {
+        while (($n = $inStream.Read($buf, 0, $buf.Length)) -gt 0) {
+            $outStream.Write($buf, 0, $n)
+            $got += $n
+            $pct = if ($total -gt 0) { [int][Math]::Min(99, ($got * 100) / $total) } else { 0 }
+            $now = [Environment]::TickCount
+            if ($pct -ne $lastPct -and ($now - $lastTick -ge 120 -or $pct -ge 99)) {
+                [IO.File]::WriteAllText($statusFile, "downloading|$tag|$pct")
+                $lastPct = $pct
+                $lastTick = $now
+            }
+        }
+    } finally {
+        $outStream.Dispose()
+        $inStream.Dispose()
+        $resp.Dispose()
+    }
+    [IO.File]::WriteAllText($statusFile, "launch|$tag|$out")
 } catch {
-    [IO.File]::WriteAllText($statusFile, 'update check failed: check internet connection')
+    [IO.File]::WriteAllText($statusFile, 'error|update check failed: check internet connection|0')
 }"#
 
 /// The parts of `text` between `sep` marks.

@@ -129,6 +129,12 @@ struct App {
     open_url: str,
     open_file: str,
     update_req: bool,
+    /// Active update bar state: 0=idle, 1=checking, 2=downloading, 3=launching installer.
+    upd_phase: u64,
+    upd_tag: str,
+    upd_pct: u64,
+    upd_poll: u64,
+    upd_clear: u64,
     /// One digit for each pane: it runs a program; Claude Code runs in it.
     kids: str,
     claude: str,
@@ -650,6 +656,38 @@ fn foot_button(app: App, mut v: ui.View<Msg>, text: str, cw: f32, id: u64, on: b
 fn foot(app: App, mut v: ui.View<Msg>, w: f32) {
     let p = cur_pal(app)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
+    // When checking, downloading, or launching an update, clear the whole bottom bar and show a full-width progress/waiting bar.
+    if app.upd_phase > 0u64 {
+        let bar_bg = v.style(ui.Style { bg: .Some(ink(p.surface)), clip_children: true })
+        let lbl_st = v.style(ui.Style { color: .Some(ink(p.text)), font: mono })
+        let fill_col = if app.upd_phase == 3u64 { p.added } else { p.accent }
+        let fill_st = v.style(ui.Style { bg: .Some(ink(fill_col)) })
+        let tag = if app.upd_tag.len() > 0u64 { app.upd_tag.clone() } else { "update" }
+        let label = if app.upd_phase == 1u64 {
+            "checking github for updates..."
+        } else if app.upd_phase == 2u64 {
+            "downloading ${tag}... ${app.upd_pct}%"
+        } else {
+            "launching ${tag} installer..."
+        }
+        let fill_w = if app.upd_phase == 2u64 {
+            clamp_to(w * (app.upd_pct.to_f32() / 100.0), 4.0, w)
+        } else {
+            // Smooth waiting sweep across the bottom bar while checking or launching installer.
+            let cyc = ((app.fx.now / 16_000_000u64) % 100u64).to_f32() / 100.0
+            let tri = if cyc < 0.5 { cyc * 2.0 } else { (1.0 - cyc) * 2.0 }
+            clamp_to(w * (0.18 + 0.64 * tri), 24.0, w)
+        }
+        v.col("upd_foot", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: 26.0 }, style: bar_bg }) { mut v =>
+            v.row("upd_txt", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: 21.0 }, align: ui.Align.Center, justify: ui.Justify.Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                v.text("t", label, lbl_st)
+            }
+            v.row("upd_track", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: 5.0 }, style: bar_bg }) { mut v =>
+                v.row("upd_fill", ui.Box { w: ui.Sizing.Fixed { pt: fill_w }, h: ui.Sizing.Fixed { pt: 5.0 }, style: fill_st }) { _ => }
+            }
+        }
+        return
+    }
     let back = v.style(ui.Style { bg: .Some(ink(p.surface)), clip_children: true })
     let dim = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono })
     let accent = v.style(ui.Style { color: .Some(ink(p.accent)), font: mono })
@@ -2590,7 +2628,13 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
             app.fx.press_ns = now
             app.fx.press_id = 1u64
             app.update_req = true
-            app.notice = "checking github for updates..."
+            app.upd_phase = 1u64
+            app.upd_tag = ""
+            app.upd_pct = 0u64
+            app.upd_poll = now
+            app.upd_clear = 0u64
+            app.notice = ""
+            app.dirty = true
         }
         .OpenRepo => {
             app.fx.press_ns = now
@@ -3603,10 +3647,68 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                 relayout(mut app, mut shells, after, mut actions, mut sh)
             }
         }
+        // Fast-poll update-status.txt while an update check/download/launch is active.
+        if app.upd_phase > 0u64 {
+            if app.upd_phase == 3u64 && app.upd_clear > 0u64 && after >= app.upd_clear {
+                app.upd_phase = 0u64
+                app.upd_clear = 0u64
+                app.dirty = true
+            } else if after - app.upd_poll > 150_000_000u64 {
+                app.upd_poll = after
+                if app.home.len() > 0u64 {
+                    let upd_path = "${app.home}\\update-status.txt"
+                    let raw = std.text.trim(saved_text(upd_path))
+                    if raw.len() > 0u64 {
+                        let kind = nth(raw, '|', 0u64)
+                        let tag = nth(raw, '|', 1u64)
+                        let val = nth(raw, '|', 2u64)
+                        if kind == "downloading" {
+                            let pct = match percent_of(val) { .Some(n) => if n > 100u64 { 100u64 } else { n }, .None => 0u64 }
+                            app.upd_phase = 2u64
+                            app.upd_tag = tag.clone()
+                            app.upd_pct = pct
+                            app.dirty = true
+                        } else if kind == "launch" {
+                            app.upd_phase = 3u64
+                            app.upd_tag = tag.clone()
+                            app.upd_pct = 100u64
+                            app.upd_clear = after + 2_500_000_000u64
+                            try { std.sys.write_text(upd_path, "")? } catch { std.sys.IoError { .. } => {} }
+                            if val.len() > 0u64 && Native.yk_open_path(std.bytes.of_str(val).view_of()) == 0u32 {
+                                app.upd_phase = 0u64
+                                app.notice = "downloaded ${tag} to ${val}"
+                                app.notice_ns = after
+                            }
+                            app.dirty = true
+                        } else if kind == "latest" {
+                            app.upd_phase = 0u64
+                            app.notice = "you are on the latest build (${tag})"
+                            app.notice_ns = after
+                            try { std.sys.write_text(upd_path, "")? } catch { std.sys.IoError { .. } => {} }
+                            app.dirty = true
+                        } else if kind == "error" {
+                            app.upd_phase = 0u64
+                            app.notice = if tag.len() > 0u64 { tag } else { "update check failed" }
+                            app.notice_ns = after
+                            try { std.sys.write_text(upd_path, "")? } catch { std.sys.IoError { .. } => {} }
+                            app.dirty = true
+                        } else {
+                            app.notice = raw
+                            app.notice_ns = after
+                            try { std.sys.write_text(upd_path, "")? } catch { std.sys.IoError { .. } => {} }
+                            app.dirty = true
+                        }
+                    }
+                }
+                if app.upd_phase == 1u64 || app.upd_phase == 3u64 {
+                    app.dirty = true
+                }
+            }
+        }
         if after - saved_at > 1_000_000_000u64 {
             saved_at = after
             if reload(mut app, sh) { relayout(mut app, mut shells, after, mut actions, mut sh) }
-            if app.home.len() > 0u64 {
+            if app.upd_phase == 0u64 && app.home.len() > 0u64 {
                 let upd_path = "${app.home}\\update-status.txt"
                 let upd = std.text.trim(saved_text(upd_path))
                 if upd.len() > 0u64 {
@@ -3922,6 +4024,11 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         open_url: "",
         open_file: "",
         update_req: false,
+        upd_phase: 0u64,
+        upd_tag: "",
+        upd_pct: 0u64,
+        upd_poll: 0u64,
+        upd_clear: 0u64,
         kids: "",
         claude: "",
         files: move changed,
