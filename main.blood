@@ -105,6 +105,8 @@ struct App {
     /// Reset times of the same windows, and the tokens of each shell, with `~` between them.
     resets: str,
     tokens: str,
+    /// Per-tab Working Set RAM strings from `yk_sys_stats`, separated by `~`.
+    tab_mem: str,
     lim_pick: u64,
     /// The close or paste question: 0 none, 1 for shell `ask_id`, 2 for the window, 3 for risky paste.
     asking: u64,
@@ -500,8 +502,16 @@ fn entry(app: App, mut v: ui.View<Msg>, i: u64, h: f32) {
                 v.row("lamp", ui.Box { w: ui.Sizing.Fixed { pt: 10.0 } }) { mut v =>
                     v.text("l:${lamp_of(app, k)}", lamp_of(app, k), lamp)
                 }
-                v.row("name", ui.Box { w: ui.Sizing.Fixed { pt: app.list_w - 110.0 } }) { mut v =>
+                let mem = nth(app.tab_mem, '~', k)
+                let name_w = if mem.len() > 0u64 && !on { app.list_w - 134.0 } else if mem.len() > 0u64 { app.list_w - 160.0 } else { app.list_w - 110.0 }
+                v.row("name", ui.Box { w: ui.Sizing.Fixed { pt: if name_w > 24.0 { name_w } else { 24.0 } } }) { mut v =>
                     v.text("t", app.panes[k].context, name)
+                }
+                if mem.len() > 0u64 {
+                    let mem_st = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono, opacity: 0.72 })
+                    v.row("mem", ui.Box { w: ui.Sizing.Fixed { pt: 46.0 } }) { mut v =>
+                        v.text("m", mem, mem_st)
+                    }
                 }
                 if on {
                     v.row("close", ui.Box { w: ui.Sizing.Fixed { pt: 24.0 }, h: ui.Sizing.Fixed { pt: 24.0 }, style: x, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
@@ -804,6 +814,11 @@ fn top_tab(app: App, mut v: ui.View<Msg>, i: u64, w: f32, cw: f32) {
             v.row("lamp", ui.Box { w: ui.Sizing.Fixed { pt: 10.0 } }) { mut v => v.text("l:${lamp_of(app, k)}", lamp_of(app, k), lamp) }
             v.row("name", ui.Box { w: ui.Sizing.Fill }) { mut v =>
                 v.text("t:${label}", label, if tool > 0u64 { mark } else { name })
+            }
+            let mem = nth(app.tab_mem, '~', k)
+            if mem.len() > 0u64 && w >= 180.0 {
+                let mem_st = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono, opacity: 0.7 })
+                v.text("m:${mem}", mem, mem_st)
             }
             if on && w >= 84.0 {
                 v.row("close", ui.Box { w: ui.Sizing.Fixed { pt: 24.0 }, h: ui.Sizing.Fixed { pt: 24.0 }, style: x, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
@@ -1247,10 +1262,11 @@ fn show_frame(mut app: App, i: u64, mut sh: ui.Window) needs { Native, ui.Window
 /// Reads `bg_path` and gives the picture to the window. A file that cannot be read leaves no picture and a notice.
 fn load_background(mut app: App, now: u64, mut sh: ui.Window) needs { Native, ui.WindowHost } {
     sh.release_image(app.bg_id)
+    Native.yk_free_image()
     app.bg_id = ui.ImageId.none()
     app.bg_frames = 0u64
     app.dirty = true
-    if app.bg_path.len() == 0u64 { return }
+    if app.bg_path.len() == 0u64 || app.bg_opacity == 0u64 { return }
     let path = ui.engine.shell_bytes(app.bg_path)
     let size = Native.yk_image(path.view_of())
     if size == 0u64 {
@@ -1262,6 +1278,8 @@ fn load_background(mut app: App, now: u64, mut sh: ui.Window) needs { Native, ui
     app.bg_h = size & 0xff_ffffu64
     app.bg_ns = now
     show_frame(mut app, 0u64, mut sh)
+    // Static images live on the GPU after upload: free the CPU RGBA buffer immediately.
+    if app.bg_frames <= 1u64 { Native.yk_free_image() }
 }
 
 /// A header line and the diff below it. `side` is the word on the right of the header.
@@ -1981,7 +1999,13 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
             app.open_url = "ms-settings:developers"
             app.notice = "opened windows default terminal settings"
         }
-        .BgOpacity(percent) => app.bg_opacity = opacity(percent),
+        .BgOpacity(percent) => {
+            let old = app.bg_opacity
+            app.bg_opacity = opacity(percent)
+            if (old == 0u64 && app.bg_opacity > 0u64 && app.bg_path.len() > 0u64 && app.bg_id.is_none()) || (old > 0u64 && app.bg_opacity == 0u64 && !app.bg_id.is_none()) {
+                app.bg_load = true
+            }
+        }
         .BgClear => {
             app.bg_path = ""
             app.bg_load = true
@@ -2055,12 +2079,16 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
 }
 
 /// A terminal that only shows the diff. No shell reads from it.
-fn code_view(app: App, rows: u64, cols: u64) -> ui.terminal.PaneState {
-    let state = ui.terminal.PaneState.with_scrollback(rows, cols, ui.terminal.ThemeKind.Dark, 20000u64, ui.terminal.HostPlatform.current())
+fn code_view_sb(app: App, rows: u64, cols: u64, scrollback: u64) -> ui.terminal.PaneState {
+    let state = ui.terminal.PaneState.with_scrollback(rows, cols, ui.terminal.ThemeKind.Dark, scrollback, ui.terminal.HostPlatform.current())
     state.set_metrics(app.metrics, app.font_pt)
     state.mono_face = app.face
     apply_theme(mut state, app.theme)
     state
+}
+
+fn code_view(app: App, rows: u64, cols: u64) -> ui.terminal.PaneState {
+    code_view_sb(app, rows, cols, 8000u64)
 }
 
 /// `r;g;b`, for a terminal color.
@@ -2111,8 +2139,11 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
     let clock_at: u64 = 0u64
     // The hidden shell that reports the system numbers, the running programs and the changed files.
     let meters: Vec<ui.terminal.LocalSession> = Vec.new<ui.terminal.LocalSession>()
-    let titles = code_view(app, 2u64, 80u64)
-    start_watcher(app, mut meters)
+    let titles = code_view_sb(app, 2u64, 80u64, 0u64)
+    // Watcher pwsh.exe is started lazily only when the code panel is open or an AI agent runs.
+    let sys_at: u64 = 0u64
+    let lim_at: u64 = 0u64
+    let watcher_idle_at: u64 = 0u64
     // Short lived helpers: notifications and opened links.
     let helpers: Vec<ui.terminal.LocalSession> = Vec.new<ui.terminal.LocalSession>()
     let diff_at: u64 = 0u64
@@ -2684,6 +2715,44 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                 app.dirty = true
             }
         }
+        if after - sys_at >= 2_000_000_000u64 || sys_at == 0u64 {
+            sys_at = after
+            let raw = sys_stats()
+            if raw.len() > 0u64 {
+                let parts = split(raw, '#')
+                if parts.len() >= 3u64 {
+                    app.system = parts[0u64].clone()
+                    app.kids = parts[1u64].clone()
+                    app.claude = parts[2u64].clone()
+                    if parts.len() >= 4u64 { app.tab_mem = parts[3u64].clone() }
+                    app.dirty = true
+                }
+            }
+        }
+        if meters.len() == 0u64 && (after - lim_at >= 4_000_000_000u64 || lim_at == 0u64) {
+            lim_at = after
+            refresh_limits(mut app)
+        }
+        let ai_on = false
+        for k in 0u64..app.panes.len() {
+            if tool_at(app.claude, k) > 0u64 { ai_on = true }
+        }
+        let need_watcher = app.code_open || app.pick.len() > 0u64 || app.open_file.len() > 0u64 || ai_on
+        if need_watcher {
+            watcher_idle_at = 0u64
+            if meters.len() == 0u64 && shot is .None {
+                start_watcher(app, mut meters)
+                app.code_stale = true
+            }
+        } else if meters.len() > 0u64 {
+            if watcher_idle_at == 0u64 {
+                watcher_idle_at = after
+            } else if after - watcher_idle_at >= 30_000_000_000u64 {
+                for session in move meters { let _ = session.kill_and_close() }
+                meters = Vec.new<ui.terminal.LocalSession>()
+                watcher_idle_at = 0u64
+            }
+        }
         if meters.len() > 0u64 {
             rx.clear()
             try { let _ = meters[0u64].poll_read(mut rx)? } catch { std.sys.IoError { .. } => {} }
@@ -2694,7 +2763,18 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                         .TitleChanged(title) => {
                             try {
                                 let parts = split(std.text.rsplit_once(title, "yks:")?.after, '#')
-                                if parts.len() == 6u64 {
+                                if parts.len() == 4u64 {
+                                    if parts[1u64] != app.limits || parts[3u64] != app.tokens { app.lim_ns = after }
+                                    app.limits = parts[1u64].clone()
+                                    app.resets = parts[2u64].clone()
+                                    app.tokens = parts[3u64].clone()
+                                    app.dirty = true
+                                } else if parts.len() == 3u64 {
+                                    if parts[1u64] != app.limits { app.lim_ns = after }
+                                    app.limits = parts[1u64].clone()
+                                    app.resets = parts[2u64].clone()
+                                    app.dirty = true
+                                } else if parts.len() == 6u64 {
                                     if parts[3u64] != app.limits || parts[5u64] != app.tokens { app.lim_ns = after }
                                     app.system = parts[0u64].clone()
                                     app.kids = parts[1u64].clone()
@@ -2765,7 +2845,7 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
         if app.code_stale && after - diff_at > 500_000_000u64 {
             app.code_stale = false
             diff_at = after
-            ask_watcher(mut app)
+            if meters.len() > 0u64 { ask_watcher(mut app) } else { refresh_git_bar(mut app, after) }
         }
         if app.alert.len() > 0u64 {
             helper(mut helpers, "powershell.exe", ["-NoProfile", "-NoLogo", "-Command", alert_script(app.alert)])
@@ -2824,6 +2904,8 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             if ms >= SPLASH_MS + OUTRO_MS || !app.motion {
                 app.splash = false
                 app.dirty = true
+                // Return splash/startup staging pages to Windows immediately.
+                let _ = Native.yk_trim_ws()
             } else if ms / 16u64 != app.splash_ms / 16u64 {
                 app.splash_ms = ms
                 app.dirty = true
@@ -2833,7 +2915,8 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             let phase = lms % LOGO_MS
             let active = phase < 1150u64 || phase >= 3550u64
             let was_active = (app.logo_ms % LOGO_MS) < 1150u64 || (app.logo_ms % LOGO_MS) >= 3550u64
-            if (active && lms / 33u64 != app.logo_ms / 33u64) || (!active && was_active) {
+            // Match word_cells's 60 ms tick so we do not rebuild identical node trees twice per tick.
+            if (active && lms / 60u64 != app.logo_ms / 60u64) || (!active && was_active) {
                 app.logo_ms = lms
                 app.dirty = true
             }
@@ -2964,7 +3047,7 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
     let panes: Vec<Pane> = Vec.new<Pane>()
     let face = bind_font(mut sh)
     let _ = Native.yk_shaders(sh.host_handle())
-    let code = ui.terminal.PaneState.new(24u64, 40u64, ui.terminal.ThemeKind.Dark)
+    let code = ui.terminal.PaneState.with_scrollback(1u64, 1u64, ui.terminal.ThemeKind.Dark, 0u64, ui.terminal.HostPlatform.current())
     let changed: Vec<str> = Vec.new<str>()
     let asked: Vec<u64> = Vec.new<u64>()
     // A test picture or a torn-off window has no start screen unless it asks for one.
@@ -3028,6 +3111,7 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         limits: "",
         resets: "",
         tokens: "",
+        tab_mem: "",
         lim_pick: 0u64,
         asking: 0u64,
         ask_id: 0u64,
@@ -3103,7 +3187,7 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         pending_y: win_y,
         user_home: env_or("USERPROFILE", "."),
     }
-    app.code = code_view(app, 24u64, 40u64)
+    app.code = code_view_sb(app, 1u64, 1u64, 0u64)
     let shells: Vec<ui.terminal.LocalSession> = Vec.new<ui.terminal.LocalSession>()
     // A start theme on the command line wins over the saved one.
     load(mut app, theme != OPTION_B, sh)
@@ -3126,6 +3210,7 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
     for k in 0u64..app.panes.len() { app.panes[k].state.release_gpu_media(mut sh) }
     for session in move shells { let _ = session.kill_and_close() }
     app.code.release_gpu_media(mut sh)
+    Native.yk_free_image()
     sh.close()
     exit
 }

@@ -3,6 +3,8 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <commdlg.h>
+#include <tlhelp32.h>
+#include <psapi.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -383,10 +385,10 @@ static int gdip(void) {
     return token || GdiplusStartup(&token, &in, NULL) == 0;
 }
 
-#define BG_SIDE 1600
+#define BG_SIDE 1280
 
 #define BG_FRAMES 300
-#define BG_BYTES (96u * 1024u * 1024u)
+#define BG_BYTES (32u * 1024u * 1024u)
 
 typedef struct { ULONG id, length; WORD type; void *value; } Prop;
 int __stdcall GdipImageGetFrameCount(void *image, const GUID *dimension, UINT *count);
@@ -516,6 +518,345 @@ uint64_t yk_clip(uint8_t *out, size_t cap) {
     return yk_drop(out, cap);
 }
 
+// Frees decoded background pixel frames once uploaded (static images) or cleared.
+void yk_free_image(void) {
+    free(g_px);
+    g_px = NULL;
+    g_frames = 0;
+    g_w = 0;
+    g_h = 0;
+}
+
 uint32_t yk_shaders(uint64_t host) {
     return (uint32_t)blood_ui_reload_shaders(host, yk_hlsl, sizeof yk_hlsl);
+}
+
+// Returns unused working-set pages (splash/startup/staging) back to Windows.
+uint32_t yk_trim_ws(void) {
+    return K32EmptyWorkingSet(GetCurrentProcess()) ? 1u : 0u;
+}
+
+typedef struct { DWORD pid; DWORD ppid; wchar_t name[64]; } YkProc;
+typedef struct { DWORD pid; uint64_t cpu100ns; uint64_t io; } YkSample;
+static YkSample g_prev_samples[512];
+static size_t g_prev_count;
+static uint64_t g_prev_tick_ms;
+
+static int is_shell_name(const wchar_t *n) {
+    return _wcsicmp(n, L"pwsh.exe") == 0
+        || _wcsicmp(n, L"powershell.exe") == 0
+        || _wcsicmp(n, L"cmd.exe") == 0
+        || _wcsicmp(n, L"bash.exe") == 0
+        || _wcsicmp(n, L"wsl.exe") == 0;
+}
+
+static uint64_t ft_to_u64(FILETIME ft) {
+    return ((uint64_t)ft.dwHighDateTime << 32) | (uint64_t)ft.dwLowDateTime;
+}
+
+// Native replacement for watch.blood's CIM/WMI system-title poll.
+// Includes: node.exe AI wrapper detection via PEB, PDH GPU engine utilization (no WMI), and per-tab RAM.
+// Outputs: "C:n%  R:mem  G:n%  S:speed#busy#tools#tabMems" in UTF-8.
+typedef LONG (NTAPI *NtQIP_fn)(HANDLE, UINT, PVOID, ULONG, PULONG);
+typedef struct { PVOID Reserved1; PVOID PebBaseAddress; PVOID Reserved2[2]; ULONG_PTR UniqueProcessId; PVOID Reserved3; } YkPBI;
+typedef struct { USHORT Length; USHORT MaximumLength; PWSTR Buffer; } YkUnicodeStr;
+
+static int read_node_tool(DWORD pid) {
+#if defined(_M_X64) || defined(__x86_64__)
+    static NtQIP_fn ntqip;
+    static int resolved;
+    if (!resolved) {
+        resolved = 1;
+        HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+        if (nt) ntqip = (NtQIP_fn)GetProcAddress(nt, "NtQueryInformationProcess");
+    }
+    if (!ntqip) return 0;
+    HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+    if (!hp) return 0;
+    YkPBI pbi;
+    ULONG ret = 0;
+    int tool = 0;
+    if (ntqip(hp, 0, &pbi, sizeof pbi, &ret) == 0 && pbi.PebBaseAddress) {
+        PVOID params = NULL;
+        SIZE_T got = 0;
+        // x64 PEB->ProcessParameters is at offset 0x20.
+        if (ReadProcessMemory(hp, (BYTE *)pbi.PebBaseAddress + 0x20, &params, sizeof params, &got) && params) {
+            YkUnicodeStr cmd;
+            // x64 RTL_USER_PROCESS_PARAMETERS->CommandLine is at offset 0x70.
+            if (ReadProcessMemory(hp, (BYTE *)params + 0x70, &cmd, sizeof cmd, &got) && cmd.Buffer && cmd.Length > 0) {
+                wchar_t buf[512];
+                size_t bytes = cmd.Length < sizeof(buf) - 2 ? cmd.Length : sizeof(buf) - 2;
+                if (ReadProcessMemory(hp, cmd.Buffer, buf, bytes, &got) && got > 0) {
+                    buf[got / 2] = 0;
+                    _wcslwr(buf);
+                    if (wcsstr(buf, L"claude-code") || wcsstr(buf, L"@anthropic-ai")) tool = 1;
+                    else if (wcsstr(buf, L"@openai\\codex") || wcsstr(buf, L"@openai/codex")) tool = 2;
+                }
+            }
+        }
+    }
+    CloseHandle(hp);
+    return tool;
+#else
+    (void)pid;
+    return 0;
+#endif
+}
+
+// Lightweight PDH GPU engine counter (no WMI). Loaded dynamically so package.blood needs no extra libs.
+typedef LONG PDH_STATUS_YK;
+typedef HANDLE PDH_HQUERY_YK;
+typedef HANDLE PDH_HCOUNTER_YK;
+typedef struct { DWORD CStatus; union { LONG longValue; double doubleValue; LONGLONG largeValue; LPCWSTR AnsiStringValue; LPCWSTR WideStringValue; }; } PDH_FMT_VAL_YK;
+typedef struct { LPWSTR szName; PDH_FMT_VAL_YK FmtValue; } PDH_FMT_ITEM_YK;
+typedef PDH_STATUS_YK (WINAPI *PdhOpenQueryW_fn)(LPCWSTR, DWORD_PTR, PDH_HQUERY_YK *);
+typedef PDH_STATUS_YK (WINAPI *PdhAddEnglishCounterW_fn)(PDH_HQUERY_YK, LPCWSTR, DWORD_PTR, PDH_HCOUNTER_YK *);
+typedef PDH_STATUS_YK (WINAPI *PdhCollectQueryData_fn)(PDH_HQUERY_YK);
+typedef PDH_STATUS_YK (WINAPI *PdhGetFormattedCounterArrayW_fn)(PDH_HCOUNTER_YK, DWORD, LPDWORD, LPDWORD, PDH_FMT_ITEM_YK *);
+
+static int sample_gpu_pdh(const DWORD *ids, size_t id_count) {
+    static int init_state; // 0 uninit, 1 ok, -1 unavailable
+    static PDH_HQUERY_YK hq;
+    static PDH_HCOUNTER_YK hc;
+    static PdhCollectQueryData_fn fn_collect;
+    static PdhGetFormattedCounterArrayW_fn fn_arr;
+    static int primed;
+    static int cached = -1;
+    static int call_n;
+
+    if (init_state == 0) {
+        HMODULE pdh = LoadLibraryW(L"pdh.dll");
+        if (!pdh) { init_state = -1; return -1; }
+        PdhOpenQueryW_fn fn_open = (PdhOpenQueryW_fn)GetProcAddress(pdh, "PdhOpenQueryW");
+        PdhAddEnglishCounterW_fn fn_add = (PdhAddEnglishCounterW_fn)GetProcAddress(pdh, "PdhAddEnglishCounterW");
+        fn_collect = (PdhCollectQueryData_fn)GetProcAddress(pdh, "PdhCollectQueryData");
+        fn_arr = (PdhGetFormattedCounterArrayW_fn)GetProcAddress(pdh, "PdhGetFormattedCounterArrayW");
+        if (!fn_open || !fn_add || !fn_collect || !fn_arr
+            || fn_open(NULL, 0, &hq) != 0
+            || fn_add(hq, L"\\GPU Engine(*)\\Utilization Percentage", 0, &hc) != 0) {
+            init_state = -1;
+            return -1;
+        }
+        fn_collect(hq);
+        init_state = 1;
+        primed = 1;
+        return -1;
+    }
+    if (init_state < 0) return -1;
+    // Refresh GPU every 2nd call (~4 s) to keep CPU near zero.
+    call_n++;
+    if (primed && (call_n % 2 == 1)) return cached;
+    if (fn_collect(hq) != 0) return cached;
+
+    DWORD buf_sz = 0, item_count = 0;
+    // 0x00000200 = PDH_FMT_DOUBLE
+    fn_arr(hc, 0x00000200u, &buf_sz, &item_count, NULL);
+    if (buf_sz == 0 || buf_sz > 2u * 1024u * 1024u) return cached;
+    BYTE *buf = (BYTE *)malloc(buf_sz);
+    if (!buf) return cached;
+    double best = 0.0;
+    if (fn_arr(hc, 0x00000200u, &buf_sz, &item_count, (PDH_FMT_ITEM_YK *)buf) == 0) {
+        PDH_FMT_ITEM_YK *items = (PDH_FMT_ITEM_YK *)buf;
+        for (DWORD i = 0; i < item_count; i++) {
+            if (!items[i].szName || items[i].FmtValue.CStatus != 0) continue;
+            if (wcsncmp(items[i].szName, L"pid_", 4) != 0) continue;
+            DWORD pid = (DWORD)_wtoi(items[i].szName + 4);
+            int ours = 0;
+            for (size_t j = 0; j < id_count; j++) {
+                if (ids[j] == pid) { ours = 1; break; }
+            }
+            if (!ours) continue;
+            double v = items[i].FmtValue.doubleValue;
+            if (v > best) best = v;
+        }
+    }
+    free(buf);
+    int pct = (int)(best + 0.5);
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    cached = pct;
+    return cached;
+}
+
+static uint64_t proc_ws_bytes(DWORD pid) {
+    HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+    if (!hp) hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!hp) return 0;
+    PROCESS_MEMORY_COUNTERS pmc;
+    pmc.cb = sizeof pmc;
+    uint64_t ws = K32GetProcessMemoryInfo(hp, &pmc, sizeof pmc) ? (uint64_t)pmc.WorkingSetSize : 0;
+    CloseHandle(hp);
+    return ws;
+}
+
+uint64_t yk_sys_stats(uint8_t *out, size_t cap) {
+    if (!out || cap < 64) return 0;
+    DWORD me = GetCurrentProcessId();
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+
+    static YkProc procs[1024];
+    size_t pcount = 0;
+    PROCESSENTRY32W pe;
+    pe.dwSize = sizeof pe;
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            if (pcount >= 1024) break;
+            procs[pcount].pid = pe.th32ProcessID;
+            procs[pcount].ppid = pe.th32ParentProcessID;
+            wcsncpy(procs[pcount].name, pe.szExeFile, 63);
+            procs[pcount].name[63] = 0;
+            pcount++;
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+
+    // BFS full descendant tree of this Yuukii process (cap 500 PIDs).
+    DWORD ids[512];
+    size_t id_count = 0, head = 0;
+    ids[id_count++] = me;
+    while (head < id_count && id_count < 500) {
+        DWORD parent = ids[head++];
+        for (size_t i = 0; i < pcount && id_count < 500; i++) {
+            if (procs[i].ppid != parent) continue;
+            int seen = 0;
+            for (size_t j = 0; j < id_count; j++) {
+                if (ids[j] == procs[i].pid) { seen = 1; break; }
+            }
+            if (!seen) ids[id_count++] = procs[i].pid;
+        }
+    }
+
+    static YkSample cur[512];
+    size_t cur_count = 0;
+    uint64_t total_ws = 0;
+    double cpu_delta_100ns = 0.0;
+    double io_delta = 0.0;
+    for (size_t i = 0; i < id_count; i++) {
+        HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, ids[i]);
+        if (!hp) hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, ids[i]);
+        if (!hp) continue;
+        PROCESS_MEMORY_COUNTERS pmc;
+        pmc.cb = sizeof pmc;
+        if (K32GetProcessMemoryInfo(hp, &pmc, sizeof pmc)) total_ws += (uint64_t)pmc.WorkingSetSize;
+        FILETIME ct, et, kt, ut;
+        uint64_t cpu = 0;
+        if (GetProcessTimes(hp, &ct, &et, &kt, &ut)) cpu = ft_to_u64(kt) + ft_to_u64(ut);
+        IO_COUNTERS ioc;
+        uint64_t io = 0;
+        if (GetProcessIoCounters(hp, &ioc)) io = (uint64_t)ioc.ReadTransferCount + (uint64_t)ioc.WriteTransferCount;
+        CloseHandle(hp);
+        cur[cur_count].pid = ids[i];
+        cur[cur_count].cpu100ns = cpu;
+        cur[cur_count].io = io;
+        for (size_t j = 0; j < g_prev_count; j++) {
+            if (g_prev_samples[j].pid == ids[i]) {
+                if (cpu >= g_prev_samples[j].cpu100ns) cpu_delta_100ns += (double)(cpu - g_prev_samples[j].cpu100ns);
+                if (io >= g_prev_samples[j].io) io_delta += (double)(io - g_prev_samples[j].io);
+                break;
+            }
+        }
+        cur_count++;
+    }
+
+    uint64_t now_ms = GetTickCount64();
+    double secs = g_prev_tick_ms ? (double)(now_ms - g_prev_tick_ms) / 1000.0 : 1.0;
+    if (secs < 0.05) secs = 0.05;
+    memcpy(g_prev_samples, cur, cur_count * sizeof(YkSample));
+    g_prev_count = cur_count;
+    g_prev_tick_ms = now_ms;
+
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    DWORD ncpu = si.dwNumberOfProcessors ? si.dwNumberOfProcessors : 1;
+    int cpu_pct = (int)((cpu_delta_100ns / 10000000.0) / secs / (double)ncpu * 100.0);
+    if (cpu_pct < 0) cpu_pct = 0;
+    if (cpu_pct > 100) cpu_pct = 100;
+
+    int gpu_pct = sample_gpu_pdh(ids, id_count);
+    char gpu_buf[16];
+    if (gpu_pct >= 0) snprintf(gpu_buf, sizeof gpu_buf, "%d%%", gpu_pct);
+    else strcpy(gpu_buf, "-");
+
+    char mem_buf[32];
+    if (total_ws >= (1024ull * 1024ull * 1024ull)) {
+        snprintf(mem_buf, sizeof mem_buf, "%.1fGB", (double)total_ws / (1024.0 * 1024.0 * 1024.0));
+    } else {
+        snprintf(mem_buf, sizeof mem_buf, "%.0fMB", (double)total_ws / (1024.0 * 1024.0));
+    }
+
+    double bps = io_delta / secs;
+    if (bps < 0.0) bps = 0.0;
+    char io_buf[32];
+    if (bps >= (1024.0 * 1024.0)) {
+        snprintf(io_buf, sizeof io_buf, "%.1f MB/s", bps / (1024.0 * 1024.0));
+    } else {
+        snprintf(io_buf, sizeof io_buf, "%.0f KB/s", bps / 1024.0);
+    }
+
+    // Direct shell children sorted by creation time.
+    typedef struct { DWORD pid; uint64_t created; const wchar_t *name; } YkShell;
+    YkShell shs[64];
+    size_t sh_count = 0;
+    for (size_t i = 0; i < pcount && sh_count < 64; i++) {
+        if (procs[i].ppid != me || !is_shell_name(procs[i].name)) continue;
+        uint64_t created = 0;
+        HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, procs[i].pid);
+        if (hp) {
+            FILETIME ct, et, kt, ut;
+            if (GetProcessTimes(hp, &ct, &et, &kt, &ut)) created = ft_to_u64(ct);
+            CloseHandle(hp);
+        }
+        shs[sh_count].pid = procs[i].pid;
+        shs[sh_count].created = created;
+        shs[sh_count].name = procs[i].name;
+        sh_count++;
+    }
+    for (size_t i = 0; i < sh_count; i++) {
+        for (size_t j = i + 1; j < sh_count; j++) {
+            if (shs[j].created < shs[i].created) {
+                YkShell tmp = shs[i]; shs[i] = shs[j]; shs[j] = tmp;
+            }
+        }
+    }
+
+    char busy[65], tools[65], tab_mems[256];
+    size_t bt = 0, tm_pos = 0;
+    tab_mems[0] = 0;
+    for (size_t s = 0; s < sh_count && bt < 64; s++) {
+        int b1 = 0, t1 = 0;
+        uint64_t tab_ws = proc_ws_bytes(shs[s].pid);
+        DWORD q[200];
+        size_t qh = 0, qt = 0;
+        for (size_t i = 0; i < pcount && qt < 200; i++) {
+            if (procs[i].ppid == shs[s].pid) q[qt++] = i;
+        }
+        while (qh < qt) {
+            size_t idx = q[qh++];
+            const wchar_t *nm = procs[idx].name;
+            tab_ws += proc_ws_bytes(procs[idx].pid);
+            if (_wcsicmp(nm, shs[s].name) != 0 && _wcsicmp(nm, L"conhost.exe") != 0) b1 = 1;
+            if (!t1) {
+                if (_wcsicmp(nm, L"claude.exe") == 0) t1 = 1;
+                else if (_wcsicmp(nm, L"codex.exe") == 0) t1 = 2;
+                else if (_wcsicmp(nm, L"agy.exe") == 0) t1 = 3;
+                else if (_wcsicmp(nm, L"node.exe") == 0) t1 = read_node_tool(procs[idx].pid);
+            }
+            for (size_t i = 0; i < pcount && qt < 200; i++) {
+                if (procs[i].ppid == procs[idx].pid) q[qt++] = i;
+            }
+        }
+        busy[bt] = b1 ? '1' : '0';
+        tools[bt] = (char)('0' + t1);
+        bt++;
+        if (tm_pos + 16 < sizeof tab_mems) {
+            if (s > 0) tab_mems[tm_pos++] = '~';
+            tm_pos += (size_t)snprintf(tab_mems + tm_pos, sizeof tab_mems - tm_pos, "%.0fMB", (double)tab_ws / (1024.0 * 1024.0));
+        }
+    }
+    busy[bt] = 0;
+    tools[bt] = 0;
+
+    int n = snprintf((char *)out, cap, "C:%d%%  R:%s  G:%s  S:%s#%s#%s#%s", cpu_pct, mem_buf, gpu_buf, io_buf, busy, tools, tab_mems);
+    return (n > 0 && (size_t)n < cap) ? (uint64_t)n : 0;
 }

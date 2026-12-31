@@ -118,12 +118,13 @@ fn take_answer(mut app: App, now: u64) needs { std.sys.Fs } {
     let area = term_rect(work_rect(app.win_w, app.win_h, list_px(app), app.code_open, app.code_w))
     let shown = if app.code_open { code_width(app.win_w, list_px(app), true, app.code_w) } else { 400.0 }
     let size = app.metrics.grid_for(shown, area.h)
-    let view = code_view(app, size.rows, size.cols)
+    let total = lines.len() - 4u64
+    let sb = if total > 8000u64 { 8000u64 } else { total + 100u64 }
+    let view = code_view_sb(app, size.rows, size.cols, sb)
     let actions: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
     // The watcher wraps long lines itself. Wrap is off, so that a wide character cannot move the rows.
     view.feed(std.bytes.of_str("\u{1b}[?7l\u{1b}[?25l${body}").view_of(), now, mut actions)
     // The terminal shows the last rows. Go up to the first change.
-    let total = lines.len() - 4u64
     let first_row = match percent_of(lines[3u64]) { .Some(n) => n, .None => 0u64 }
     let up = if total > size.rows + first_row { total - size.rows - first_row } else { 0u64 }
     // The library limits one scroll step.
@@ -477,4 +478,60 @@ fn open_themes_dir(mut app: App) needs { Native, std.sys.Fs } {
 
 fn there(path: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+/// Reads AI usage limit JSON files directly in Blood so limits stay live with zero `pwsh.exe` watcher.
+fn refresh_limits(mut app: App) needs { std.sys.Fs } {
+    if app.home.len() == 0u64 { return }
+    let c1 = saved_text("${app.home}\\claude-usage.json")
+    let c2 = saved_text("${app.user_home}\\.claude\\plugins\\claude-hud\\usage.json")
+    let (c5, c7) = parse_claude_usage(if c1.len() > 0u64 { c1 } else { c2 })
+    let (a5, a7) = parse_agy_usage(saved_text("${app.home}\\agy-usage.json"))
+    // Keep existing Codex slots (2, 3) when already populated by the watcher.
+    let f = split(app.limits, ',')
+    let x5 = if f.len() == 6u64 { f[2u64].clone() } else { "" }
+    let x7 = if f.len() == 6u64 { f[3u64].clone() } else { "" }
+    let next = "${c5},${c7},${x5},${x7},${a5},${a7}"
+    if next != app.limits {
+        app.limits = next
+        app.dirty = true
+    }
+}
+
+/// Runs short-lived `git.exe` directly when the watcher is off so the bar stays live with 0 MB idle RAM.
+fn refresh_git_bar(mut app: App, now: u64) needs { std.sys.Process } {
+    let dir = match find(app, app.layout.focused()) { .Some(k) => app.panes[k].cwd.clone(), .None => return }
+    let old_git = app.git.clone()
+    let old_file = app.file.clone()
+    let old_add = app.added.clone()
+    let old_rem = app.removed.clone()
+    match git(dir.clone(), ["rev-parse", "--abbrev-ref", "HEAD"]) {
+        .Some(br) => {
+            app.git = br
+            let add: u64 = 0u64
+            let rem: u64 = 0u64
+            let last_f = ""
+            if git(dir, ["-c", "core.quotepath=off", "diff", "HEAD", "--numstat"]) is .Some(stat) {
+                for line in split(stat, '\n') {
+                    let cols = split(std.text.trim(line), '\t')
+                    if cols.len() >= 3u64 {
+                        if percent_of(cols[0u64]) is .Some(a) { add += a }
+                        if percent_of(cols[1u64]) is .Some(d) { rem += d }
+                        last_f = cols[2u64].clone()
+                    }
+                }
+            }
+            app.added = "+${add}"
+            app.removed = "-${rem}"
+            app.file = last_f
+        }
+        .None => {
+            app.git = ""
+            app.added = ""
+            app.removed = ""
+            app.file = ""
+        }
+    }
+    if app.git != old_git || app.file != old_file { app.bar_ns = now; app.dirty = true }
+    if app.added != old_add || app.removed != old_rem { app.lim_ns = now; app.dirty = true }
 }

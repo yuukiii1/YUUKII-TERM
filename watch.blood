@@ -343,8 +343,25 @@ $clock = [Diagnostics.Stopwatch]::StartNew()
 $done = ''
 while (Get-Process -Id $me) {
     $lines = @(Get-Content -LiteralPath $req -Encoding utf8)
-    if ($lines.Count -ge 7 -and $lines[-1] -eq 'end' -and $lines[0] -ne $done) { $done = $lines[0]; answer $lines }
-    elseif ($clock.Elapsed.TotalSeconds -ge 2) { $clock.Restart(); system-title }
-    else { Start-Sleep -Milliseconds 50 }
+    if ($lines.Count -ge 7 -and $lines[-1] -eq 'end' -and $lines[0] -ne $done) {
+        $done = $lines[0]
+        answer $lines
+    } elseif ($clock.Elapsed.TotalSeconds -ge 4) {
+        $clock.Restart()
+        # Lightweight AI limits + ctx% only: CPU, RAM, GPU, I/O, busy and tool detection run in native C (yk_sys_stats).
+        $all3 = @("$(claude-limits)", "$(codex-limits)", "$(agy-limits)")
+        $limits = ($all3 | ForEach-Object { $_.Split('|')[0] }) -join ','
+        $resets = ($all3 | ForEach-Object { $_.Split('|')[1] }) -join ','
+        $toks = @()
+        # Read ctx% without CIM/WMI: check Claude session files + newest Codex session transcript.
+        $claudeProcs = @(Get-Process -Name claude -ErrorAction SilentlyContinue)
+        $cc = if ($claudeProcs.Count) { claude-context $claudeProcs[0].Id } else { '' }
+        $cx = codex-context
+        if ($cc) { $toks += $cc } elseif ($cx) { $toks += $cx }
+        $tokens = $toks -join '~'
+        [Console]::Write("$e]0;yks:#$($limits)#$($resets)#$($tokens)$bel")
+    } else {
+        Start-Sleep -Milliseconds 120
+    }
 }
 "#

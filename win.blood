@@ -8,8 +8,11 @@ extern service Native {
     fn yk_clip(mut out: [u8]) -> u64 = "yk_clip"
     fn yk_shaders(host: u64) -> u32 = "yk_shaders"
     fn yk_image(path: [u8]) -> u64 = "yk_image"
+    fn yk_free_image() = "yk_free_image"
     fn yk_frame_at(ms: u64) -> u32 = "yk_frame_at"
     fn yk_frame(i: u32, mut out: [u8]) -> u32 = "yk_frame"
+    fn yk_trim_ws() -> u32 = "yk_trim_ws"
+    fn yk_sys_stats(mut out: [u8]) -> u64 = "yk_sys_stats"
     fn yk_pick(host: u64, mut out: [u8]) -> u64 = "yk_pick"
     fn yk_new(dir: [u8], shell: u32) -> u32 = "yk_new"
     fn yk_new_at(dir: [u8], shell: u32, use_cursor: u32) -> u32 = "yk_new_at"
@@ -22,6 +25,14 @@ extern service Native {
     fn yk_drag_preview(show: u32, label: [u8]) -> u32 = "yk_drag_preview"
     fn yk_dock_at_cursor(dir: [u8], shell: u32) -> u32 = "yk_dock_at_cursor"
     fn yk_take_docked(mut out: [u8]) -> u64 = "yk_take_docked"
+}
+
+/// Returns native process-tree stats `C:n%  R:mem  G:-  S:speed#busy#tools` with zero PowerShell/WMI overhead.
+fn sys_stats() -> str needs { Native } {
+    let buf = std.buf.filled<u8>(512u64, 0u8)
+    let n = Native.yk_sys_stats(mut std.buf.slice_mut<u8>(mut buf, 0u64, 512u64))
+    if n == 0u64 { return "" }
+    try { std.buf.slice<u8>(buf, 0u64, n).to_str()?.clone() } catch { std.Malformed { .. } => "" }
 }
 
 /// Returns a `shell|dir` tab sent from another Yuukii window, or empty string when none.

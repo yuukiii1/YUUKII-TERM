@@ -261,6 +261,141 @@ fn nth(text: str, sep: u32, i: u64) -> str {
     if i < f.len() { f[i].clone() } else { "" }
 }
 
+/// Returns the text of the JSON object starting after `"key":{`, up to its matching `}`.
+fn json_obj_slice(text: str, key: str) -> str {
+    let needle = "\"${key}\":"
+    let nlen = needle.len()
+    let tlen = text.len()
+    let i: u64 = 0u64
+    while i + nlen <= tlen {
+        let match_ok = true
+        for j in 0u64..nlen {
+            if text.byte(i + j) != needle.byte(j) { match_ok = false; break }
+        }
+        if match_ok {
+            let p = i + nlen
+            while p < tlen && (text.byte(p) == 32u8 || text.byte(p) == 9u8 || text.byte(p) == 10u8 || text.byte(p) == 13u8) { p += 1u64 }
+            if p >= tlen || text.byte(p) != 123u8 { return "" }
+            let start = p + 1u64
+            let depth: u64 = 1u64
+            let q = start
+            while q < tlen && depth > 0u64 {
+                let b = text.byte(q)
+                if b == 123u8 { depth += 1u64 } else if b == 125u8 { depth -= 1u64 }
+                q += 1u64
+            }
+            if depth == 0u64 && q > start { return text[start..(q - 1u64)].clone() }
+            return ""
+        }
+        i += 1u64
+    }
+    ""
+}
+
+/// Reads an integer percent (rounded from decimal) after `"key":` inside a JSON slice.
+fn json_pct_after(text: str, key: str) -> Option<u64> {
+    let needle = "\"${key}\":"
+    let nlen = needle.len()
+    let tlen = text.len()
+    let i: u64 = 0u64
+    while i + nlen <= tlen {
+        let match_ok = true
+        for j in 0u64..nlen {
+            if text.byte(i + j) != needle.byte(j) { match_ok = false; break }
+        }
+        if match_ok {
+            let p = i + nlen
+            while p < tlen && (text.byte(p) == 32u8 || text.byte(p) == 9u8) { p += 1u64 }
+            let val: u64 = 0u64
+            let saw = false
+            while p < tlen && text.byte(p) >= 48u8 && text.byte(p) <= 57u8 {
+                val = val * 10u64 + (text.byte(p) - 48u8).to_u64()
+                saw = true
+                p += 1u64
+            }
+            if !saw { return .None }
+            if p < tlen && text.byte(p) == 46u8 && p + 1u64 < tlen && text.byte(p + 1u64) >= 53u8 && text.byte(p + 1u64) <= 57u8 {
+                val += 1u64
+            }
+            return .Some(if val > 100u64 { 100u64 } else { val })
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Reads `100 - round(remaining_fraction * 100)` after `"remaining_fraction":` inside a JSON slice.
+fn json_rem_used_pct(text: str) -> Option<u64> {
+    let needle = "\"remaining_fraction\":"
+    let nlen = needle.len()
+    let tlen = text.len()
+    let i: u64 = 0u64
+    while i + nlen <= tlen {
+        let match_ok = true
+        for j in 0u64..nlen {
+            if text.byte(i + j) != needle.byte(j) { match_ok = false; break }
+        }
+        if match_ok {
+            let p = i + nlen
+            while p < tlen && (text.byte(p) == 32u8 || text.byte(p) == 9u8) { p += 1u64 }
+            if p >= tlen { return .None }
+            if text.byte(p) == 49u8 { return .Some(0u64) } // 1 or 1.0
+            if text.byte(p) != 48u8 { return .None }
+            p += 1u64
+            if p >= tlen || text.byte(p) != 46u8 { return .Some(100u64) }
+            p += 1u64
+            let d1: u64 = if p < tlen && text.byte(p) >= 48u8 && text.byte(p) <= 57u8 { (text.byte(p) - 48u8).to_u64() } else { 0u64 }
+            let d2: u64 = if p + 1u64 < tlen && text.byte(p + 1u64) >= 48u8 && text.byte(p + 1u64) <= 57u8 { (text.byte(p + 1u64) - 48u8).to_u64() } else { 0u64 }
+            let rem = d1 * 10u64 + d2
+            if p + 2u64 < tlen && text.byte(p + 2u64) >= 53u8 && text.byte(p + 2u64) <= 57u8 { rem += 1u64 }
+            if rem >= 100u64 { return .Some(0u64) }
+            return .Some(100u64 - rem)
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Parses `claude-usage.json` / `claude-hud/usage.json` into `(five_hour, seven_day)`.
+fn parse_claude_usage(text: str) -> (str, str) {
+    if text.len() == 0u64 { return ("", "") }
+    let f5 = json_obj_slice(text, "five_hour")
+    let f7 = json_obj_slice(text, "seven_day")
+    let s5 = match json_pct_after(f5, "used_percentage") { .Some(n) => "${n}", .None => "" }
+    let s7 = match json_pct_after(f7, "used_percentage") { .Some(n) => "${n}", .None => "" }
+    (s5, s7)
+}
+
+/// Parses `agy-usage.json` into `(five_hour, weekly)` used percents.
+fn parse_agy_usage(text: str) -> (str, str) {
+    if text.len() == 0u64 { return ("", "") }
+    let is_3p = false
+    let model = text
+    let k_c = "claude"
+    let k_g = "gpt"
+    let i: u64 = 0u64
+    while i + k_c.len() <= model.len() {
+        let ok = true
+        for j in 0u64..k_c.len() { if model.byte(i + j) != k_c.byte(j) { ok = false; break } }
+        if ok { is_3p = true; break }
+        i += 1u64
+    }
+    if !is_3p {
+        let m: u64 = 0u64
+        while m + k_g.len() <= model.len() {
+            let ok = true
+            for j in 0u64..k_g.len() { if model.byte(m + j) != k_g.byte(j) { ok = false; break } }
+            if ok { is_3p = true; break }
+            m += 1u64
+        }
+    }
+    let b5 = json_obj_slice(text, if is_3p { "3p-5h" } else { "gemini-5h" })
+    let bw = json_obj_slice(text, if is_3p { "3p-weekly" } else { "gemini-weekly" })
+    let s5 = match json_rem_used_pct(b5) { .Some(n) => "${n}", .None => "" }
+    let sw = match json_rem_used_pct(bw) { .Some(n) => "${n}", .None => "" }
+    (s5, sw)
+}
+
 /// The tool for the meter line: the chosen one, else the one in the active shell (also without numbers), else the first with numbers.
 fn shown_tool(text: str, pick: u64, running: u64) -> u64 {
     if has_limit(text, pick) { return pick }
