@@ -1088,6 +1088,7 @@ def render():
   <button type="button" class="d-menu-btn" id="menu-btn" aria-label="Toggle navigation">≡</button>
   <a class="d-brand" href="./"><img src="mark.svg" alt=""><span>yuukii</span></a>
   <span class="d-bar-label">DOCUMENTATION</span>
+  <span class="d-bar-title">Yuukii Documentation</span>
   <span class="d-bar-ver">v0.1.6</span>
   <div class="d-bar-search">
     <input id="global-search" type="search" placeholder="Search files, Blood limits, FAQ... (/)" aria-label="Search documentation">
@@ -1319,13 +1320,23 @@ def render():
         <button type="button" class="dir-btn" id="dir-expand">Expand all</button>
         <button type="button" class="dir-btn" id="dir-collapse">Collapse all</button>
       </div>
-      <div class="dir-summary" id="dir-summary">Showing {total_files} of {total_files} files.</div>
+      <div class="d-summary-row">
+        <div class="dir-summary" id="dir-summary">Showing {total_files} of {total_files} files.</div>
+      </div>
+      <div class="d-empty" id="dir-empty" role="status">
+        <span><strong>No matching files.</strong> Try a shorter path, function name, or clear the filter.</span>
+        <button type="button" class="dir-btn" id="dir-reset-empty">Clear filter</button>
+      </div>
       <div id="dir-list">{"".join(dir_groups_html)}</div>
     </section>
 
     <section class="d-sec" id="faq">
       <h2>Frequently Asked Questions <small>{len(FAQ_ITEMS)} answers</small></h2>
       <div class="faq-cats" id="faq-cats">{faq_cat_btns}</div>
+      <div class="d-empty" id="faq-empty" role="status">
+        <span><strong>No matching FAQ answers.</strong> Try another word or switch to All categories.</span>
+        <button type="button" class="dir-btn" id="faq-reset-empty">Show all FAQ</button>
+      </div>
       <div id="faq-list">{faq_html}</div>
     </section>
 
@@ -1368,18 +1379,61 @@ python site/build.py                            # rebuild site + docs.html</pre>
   </main>
 </div>
 
-<nav class="d-float-pill" id="float-pill" aria-label="Quick jump">
-  <a href="#overview">Top</a>
-  <a href="#blood-limits">Blood</a>
-  <a href="#directory">Directory</a>
-  <a href="#faq">FAQ</a>
-</nav>
+<div class="d-backdrop" id="d-backdrop" aria-hidden="true"></div>
+
+<div class="d-float-wrap" id="float-pill">
+  <div class="d-float-menu" id="float-menu" role="menu" aria-label="Section quick jump">
+    <a href="#overview" role="menuitem">Top &amp; Stats</a>
+    <a href="#what-is-blood" role="menuitem">What is Blood?</a>
+    <a href="#blood-limits" role="menuitem">Blood Limits</a>
+    <a href="#ours-vs-used" role="menuitem">Built vs Used</a>
+    <a href="#architecture" role="menuitem">Architecture</a>
+    <a href="#directory" role="menuitem">Directory ({total_files})</a>
+    <a href="#faq" role="menuitem">FAQ ({len(FAQ_ITEMS)})</a>
+    <a href="#keys" role="menuitem">Keybindings</a>
+    <a href="#settings" role="menuitem">settings.json</a>
+  </div>
+  <button type="button" class="d-float-trigger" id="float-trigger" aria-expanded="false" aria-controls="float-menu">
+    <span>≡ Jump</span>
+  </button>
+</div>
 
 <script>
 (() => {{
   const sidebar = document.getElementById('sidebar');
   const menuBtn = document.getElementById('menu-btn');
-  if (menuBtn) menuBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
+  const backdrop = document.getElementById('d-backdrop');
+  function closeDrawer() {{
+    sidebar.classList.remove('open');
+    if (backdrop) backdrop.classList.remove('show');
+  }}
+  if (menuBtn) menuBtn.addEventListener('click', () => {{
+    const open = sidebar.classList.toggle('open');
+    if (backdrop) backdrop.classList.toggle('show', open);
+  }});
+  if (backdrop) backdrop.addEventListener('click', closeDrawer);
+
+  // Shared-element sliding rail in left navigation sidebar
+  const sideRail = document.createElement('span');
+  sideRail.className = 'd-side-rail';
+  sideRail.setAttribute('aria-hidden', 'true');
+  sidebar.appendChild(sideRail);
+  let sideRailTimer = 0;
+  function moveSideRail(link) {{
+    if (!link) return;
+    const y = link.offsetTop;
+    sideRail.style.opacity = '1';
+    sideRail.style.height = link.offsetHeight + 'px';
+    sideRail.style.setProperty('--rail-y', y + 'px');
+    sideRail.classList.add('moving');
+    sideRail.style.transform = `translateY(${{y}}px) scaleY(1.12)`;
+    clearTimeout(sideRailTimer);
+    sideRailTimer = setTimeout(() => {{
+      sideRail.classList.remove('moving');
+      sideRail.style.transform = `translateY(${{y}}px) scaleY(1)`;
+    }}, 190);
+  }}
+  moveSideRail(sidebar.querySelector('a.active'));
 
   // Sidebar DIRECTORY dropdown toggle
   const sideDirToggle = document.getElementById('side-dir-toggle');
@@ -1445,7 +1499,27 @@ python site/build.py                            # rebuild site + docs.html</pre>
       if (meta) meta.textContent = q ? `${{gShown}} / ${{cards.length}} files` : `${{cards.length}} files`;
     }});
     dirSummary.textContent = `Showing ${{shown}} of ${{totalFiles}} files.`;
+    const dirEmpty = document.getElementById('dir-empty');
+    if (dirEmpty) dirEmpty.classList.toggle('show', shown === 0);
   }}
+
+  // Apply 30 ms stagger index to directory file rows
+  dirGroups.forEach(g => {{
+    g.querySelectorAll('.dir-file').forEach((card, i) => card.style.setProperty('--i', Math.min(i, 12)));
+  }});
+
+  const dirResetEmpty = document.getElementById('dir-reset-empty');
+  if (dirResetEmpty) dirResetEmpty.addEventListener('click', () => {{
+    dirFilter.value = '';
+    dirCat.value = 'all';
+    document.getElementById('global-search').value = '';
+    document.getElementById('search-clear').classList.remove('show');
+    filterDir('');
+    filterFaq('');
+    dirSummary.classList.remove('d-pulse');
+    void dirSummary.offsetWidth;
+    dirSummary.classList.add('d-pulse');
+  }});
 
   dirFilter.addEventListener('input', () => filterDir());
   dirCat.addEventListener('change', () => filterDir());
@@ -1463,13 +1537,28 @@ python site/build.py                            # rebuild site + docs.html</pre>
   const faqItems = [...document.querySelectorAll('.faq-item')];
   function filterFaq(q = '') {{
     const needle = q.trim().toLowerCase();
+    let faqShown = 0;
     faqItems.forEach(item => {{
       const catOk = activeFaqCat === 'All' || item.dataset.faqCat === activeFaqCat;
       const qOk = !needle || item.dataset.search.includes(needle);
-      item.classList.toggle('hidden-by-filter', !(catOk && qOk));
-      if (needle && catOk && qOk) item.open = true;
+      const show = catOk && qOk;
+      item.classList.toggle('hidden-by-filter', !show);
+      if (show) faqShown++;
+      if (needle && show) item.open = true;
     }});
+    const faqEmpty = document.getElementById('faq-empty');
+    if (faqEmpty) faqEmpty.classList.toggle('show', faqShown === 0);
   }}
+  const faqResetEmpty = document.getElementById('faq-reset-empty');
+  if (faqResetEmpty) faqResetEmpty.addEventListener('click', () => {{
+    activeFaqCat = 'All';
+    document.querySelectorAll('.faq-cat').forEach(b => b.classList.toggle('active', b.dataset.faqCat === 'All'));
+    document.getElementById('global-search').value = '';
+    document.getElementById('search-clear').classList.remove('show');
+    dirFilter.value = '';
+    filterDir('');
+    filterFaq('');
+  }});
   document.querySelectorAll('.faq-cat').forEach(btn => {{
     btn.addEventListener('click', () => {{
       activeFaqCat = btn.dataset.faqCat;
@@ -1507,22 +1596,44 @@ python site/build.py                            # rebuild site + docs.html</pre>
     }}
   }});
 
-  // Highlight active sidebar link on scroll + shrinking sticky header + floating pill
+  // Highlight active sidebar link on scroll + shrinking sticky header + collapsing title + growing floating pill
   const topBar = document.querySelector('.d-bar');
   const floatPill = document.getElementById('float-pill');
+  const floatTrigger = document.getElementById('float-trigger');
+  if (floatTrigger && floatPill) {{
+    floatTrigger.addEventListener('click', () => {{
+      const open = floatPill.classList.toggle('open');
+      floatTrigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+      floatTrigger.firstElementChild.textContent = open ? '× Close' : '≡ Jump';
+    }});
+    floatPill.querySelectorAll('a').forEach(a => a.addEventListener('click', () => {{
+      floatPill.classList.remove('open');
+      floatTrigger.setAttribute('aria-expanded', 'false');
+      floatTrigger.firstElementChild.textContent = '≡ Jump';
+    }}));
+  }}
   window.addEventListener('scroll', () => {{
     const y = window.scrollY;
-    if (topBar) topBar.classList.toggle('scrolled', y > 40);
-    if (floatPill) floatPill.classList.toggle('show', y > 320);
+    if (topBar) topBar.classList.toggle('scrolled', y > 48);
+    if (floatPill) floatPill.classList.toggle('show', y > 280);
+    if (y <= 280 && floatPill && floatPill.classList.contains('open')) {{
+      floatPill.classList.remove('open');
+      if (floatTrigger) {{ floatTrigger.setAttribute('aria-expanded', 'false'); floatTrigger.firstElementChild.textContent = '≡ Jump'; }}
+    }}
   }}, {{ passive: true }});
 
   const navLinks = [...document.querySelectorAll('.d-side a[href^="#"]')].filter(a => !a.dataset.jumpFile);
+  navLinks.forEach(a => a.addEventListener('click', () => {{ moveSideRail(a); closeDrawer(); }}));
   const sections = navLinks.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
   const io = new IntersectionObserver(entries => {{
     entries.forEach(entry => {{
       if (entry.isIntersecting) {{
         const id = '#' + entry.target.id;
-        navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === id));
+        navLinks.forEach(a => {{
+          const on = a.getAttribute('href') === id;
+          a.classList.toggle('active', on);
+          if (on) moveSideRail(a);
+        }});
       }}
     }});
   }}, {{ rootMargin: '-15% 0px -70% 0px' }});

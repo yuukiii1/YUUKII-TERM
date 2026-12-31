@@ -782,3 +782,228 @@ html, .d-side { scrollbar-gutter: stable; }
 @media (max-width: 640px) {
   .d-float-pill { right: 12px; bottom: 12px; }
 }
+
+/* ==========================================================================
+   Docs Deep Craft Upgrade — collapsing bar title, shared-element sidebar rail,
+   growing floating menu pill, push-over mobile backdrop, empty states,
+   30 ms stagger, 20% shorter exits, zero side scroll, WCAG AA contrast.
+   ========================================================================== */
+
+/* Collapsing title revealed when hero scrolls out */
+.d-bar-title {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--snow);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transform: translateY(6px);
+  max-width: 0;
+  padding-inline: 0;
+  transition:
+    opacity var(--t-exit) var(--ease-out),
+    transform var(--t-exit) var(--ease-out),
+    max-width var(--t-drop) var(--ease-in-out),
+    padding var(--t-drop) var(--ease-in-out);
+  pointer-events: none;
+}
+.d-bar.scrolled .d-bar-title {
+  opacity: 1;
+  transform: translateY(0);
+  max-width: 240px;
+  padding: 0 12px;
+  transition:
+    opacity var(--t-enter) var(--ease-out),
+    transform var(--t-enter) var(--ease-out),
+    max-width var(--t-enter) var(--ease-in-out),
+    padding var(--t-enter) var(--ease-in-out);
+}
+.d-bar.scrolled .d-bar-label { display: none; }
+
+/* Animated hero edge sweep */
+.d-hero {
+  position: relative;
+}
+.d-hero::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--flake), color-mix(in srgb, var(--flake) 25%, transparent), transparent);
+  transform-origin: left center;
+  animation: d-sweep 650ms var(--ease-out) both;
+  pointer-events: none;
+}
+@keyframes d-sweep {
+  from { transform: scaleX(0); opacity: 0; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+
+/* Shared-element sliding rail in docs sidebar */
+.d-side {
+  position: sticky;
+}
+.d-side-rail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2px;
+  height: 30px;
+  background: var(--flake);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--flake) 55%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(0) scaleY(1);
+  transition:
+    transform 210ms var(--ease-in-out),
+    height 160ms var(--ease-in-out),
+    opacity var(--t-drop) var(--ease-out);
+}
+.d-side-rail.moving {
+  transform: translateY(var(--rail-y, 0px)) scaleY(1.12);
+}
+.d-side a.active {
+  border-left-color: transparent;
+}
+
+/* Staggered file/FAQ rows inside open accordions (30 ms cadence) */
+.dir-group[open] .dir-file {
+  animation: d-row-in var(--t-drop) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * var(--t-stagger));
+}
+@keyframes d-row-in {
+  from { opacity: 0; transform: translateX(-4px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* Crisp empty state ("say what's wrong") */
+.d-empty {
+  display: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--wait);
+  padding: 14px 16px;
+  margin: 12px 0;
+  font-size: 13.5px;
+  color: var(--frost);
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.d-empty.show {
+  display: flex;
+  animation: docs-reveal var(--t-drop) var(--ease-out) both;
+}
+.d-empty strong { color: var(--snow); }
+
+/* Floating pill that grows into a full quick-jump menu */
+.d-float-wrap {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  opacity: 0;
+  transform: translateY(10px) scale(0.95);
+  pointer-events: none;
+  transition: opacity var(--t-exit) var(--ease-out), transform var(--t-exit) var(--ease-out);
+}
+.d-float-wrap.show {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  transition: opacity var(--t-drop) var(--ease-out), transform var(--t-drop) var(--ease-out);
+}
+.d-float-trigger {
+  height: 36px;
+  padding: 0 14px;
+  background: var(--panel);
+  border: 1px solid var(--line-bright);
+  color: var(--snow);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--flake) 18%, #000000);
+  transition: transform var(--t-drop) var(--ease-out), border-color var(--t-drop) var(--ease-out), background var(--t-drop) var(--ease-out);
+}
+.d-float-trigger:hover { border-color: var(--flake); background: var(--hover); }
+.d-float-trigger:active { transform: scale(0.97); }
+.d-float-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  background: var(--panel);
+  border: 1px solid var(--flake);
+  padding: 4px;
+  transform-origin: bottom right;
+  opacity: 0;
+  transform: translateY(6px) scale(0.95);
+  pointer-events: none;
+  box-shadow: 0 20px 50px color-mix(in srgb, var(--flake) 18%, #000000);
+  transition: opacity var(--t-exit) var(--ease-out), transform var(--t-exit) var(--ease-out);
+}
+.d-float-wrap.open .d-float-menu {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  transition: opacity var(--t-drop) var(--ease-out), transform var(--t-drop) var(--ease-out);
+}
+.d-float-menu a {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  color: var(--frost);
+  white-space: nowrap;
+  transition: background var(--t-drop) var(--ease-out), color var(--t-drop) var(--ease-out);
+}
+.d-float-menu a:hover { background: var(--hover); color: var(--snow); text-decoration: none; }
+
+/* Push-over mobile drawer backdrop */
+.d-backdrop {
+  position: fixed;
+  inset: var(--top-h) 0 0 0;
+  background: rgba(10, 11, 14, 0.62);
+  backdrop-filter: blur(2px);
+  z-index: 52;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-exit) var(--ease-out);
+}
+.d-backdrop.show {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity var(--t-drop) var(--ease-out);
+}
+
+/* Pulse feedback when jumping or resetting filters */
+.d-pulse {
+  animation: d-ok-pulse 420ms var(--ease-out);
+}
+@keyframes d-ok-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent); }
+  100% { box-shadow: 0 0 0 10px transparent; }
+}
+
+/* Subtle section reveal & aligned arrow motion */
+.dir-arrow { transition: transform var(--t-drop) var(--ease-out); }
+.d-stat-val { transition: color var(--t-drop) var(--ease-out); }
+.d-stat:hover .d-stat-val { color: var(--flake); }
+.d-table tr { transition: background var(--t-drop) var(--ease-out); }
+.d-table tbody tr:hover { background: color-mix(in srgb, var(--hover) 60%, transparent); }
+
+@media (max-width: 640px) {
+  .d-bar.scrolled .d-bar-title { display: none; }
+  .d-float-wrap { right: 12px; bottom: 12px; }
+}
