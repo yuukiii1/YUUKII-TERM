@@ -141,6 +141,7 @@ uint32_t yk_move_win(uint64_t host, int32_t x, int32_t y) {
 }
 
 uint32_t yk_hotkey(uint64_t host, uint32_t mods, uint32_t vk) { (void)host; (void)mods; (void)vk; return 0; }
+uint64_t yk_file_mtime(const uint8_t* path, size_t len) { (void)path; (void)len; return 0; }
 uint32_t yk_hotkey_hit(void) { return 0; }
 uint32_t yk_dropdown(uint64_t host, uint32_t height_pct) { (void)host; (void)height_pct; return 0; }
 

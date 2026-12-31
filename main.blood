@@ -40,7 +40,7 @@ struct Pane {
 
 /// What a click outside the work area asks for.
 @derive(Copy, Eq)
-enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), CmdFadeIntensity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose, SetDefault, AutoUpdate, OpenRepo, OpenShadersDir, ReloadShaders, ThemeSync, Inspector, ZoomPane, SetSearch }
+enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), CmdFadeIntensity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose, SetDefault, AutoUpdate, OpenRepo, OpenShadersDir, ReloadShaders, ThemeSync, Inspector, ZoomPane, SetSearch, ClearSearch }
 
 /// The draw model. The shell sessions are linear, so `draw` cannot hold them: they sit in a separate list at the same index as `panes`.
 struct App {
@@ -113,6 +113,7 @@ struct App {
     /// Per-tab Working Set RAM strings from `yk_sys_stats`, separated by `~`.
     tab_mem: str,
     lim_pick: u64,
+    lim_mtime: u64,
     /// The close or paste question: 0 none, 1 for shell `ask_id`, 2 for the window, 3 for risky paste.
     asking: u64,
     ask_id: u64,
@@ -873,14 +874,14 @@ fn account_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let p = cur_pal(app)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let open = entered(app.fx, 0u64)
-    let page = v.style(ui.Style { scale: 0.98 + 0.02 * open, anchor_x: 0.0, anchor_y: 0.0, opacity: open, bg: .Some(ink(p.bg)), border: .Some(ink(p.accent)), border_w: 1.0, color: .Some(ink(p.text)), font: mono, clip_children: true, fade_enter: true })
+    let page = v.style(ui.Style { scale: 0.95 + 0.05 * open, anchor_x: 0.0, anchor_y: 0.0, opacity: open, bg: .Some(ink(p.bg)), border: .Some(ink(p.accent)), border_w: 1.0, color: .Some(ink(p.text)), font: mono, clip_children: true, fade_enter: true })
     let head = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.accent)), font: mono })
     let card = v.style(ui.Style { bg: .Some(ink(p.surface)), border: .Some(ink(mix(p.surface, p.text, 18u32))), border_w: 1.0, color: .Some(ink(p.text)), font: mono })
     let muted = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono })
     let btn = v.style(ui.Style { bg: .Some(ink(p.surface)), hover_bg: .Some(ink(p.accent)), color: .Some(ink(p.muted)), hover_color: .Some(ink(p.bg)), pressed_opacity: .Some(0.6), font: mono, animate: true })
     let card_w = clamp_to(w - 48.0, 260.0, 560.0)
     v.col("account_tab", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: page }) { mut v =>
-        v.row("acc_head", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 32.0 }, style: head, pad: ui.Insets.xy(16.0, 0.0), align: ui.Align.Center, justify: ui.Justify.SpaceBetween }) { mut v =>
+        v.row("acc_head", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 36.0 }, style: head, pad: ui.Insets { left: 16.0, top: 7.0, right: 16.0, bottom: 7.0, specified: true }, align: ui.Align.Center, justify: ui.Justify.SpaceBetween }) { mut v =>
             v.text("title", "♙ account", head)
             v.row("close_acc", ui.Box { w: ui.Sizing.Fixed { pt: 96.0 }, h: ui.Sizing.Fixed { pt: 22.0 }, style: btn, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
                 v.on_click(.Section(2u64))
@@ -927,13 +928,23 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let col_w = if wide { (w - 64.0) / 2.0 } else { w - 48.0 }
     let row_w = col_w - 16.0
     v.col("settings_tab", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h }, style: page }) { mut v =>
-        v.row("set_head", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 32.0 }, style: head, pad: ui.Insets.xy(16.0, 0.0), align: ui.Align.Center, justify: ui.Justify.SpaceBetween }) { mut v =>
+        v.row("set_head", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 36.0 }, style: head, pad: ui.Insets { left: 16.0, top: 7.0, right: 16.0, bottom: 7.0, specified: true }, align: ui.Align.Center, justify: ui.Justify.SpaceBetween }) { mut v =>
             v.text("title", "settings", head)
             let s_label = if app.set_query.len() > 0u64 { "search: ${app.set_query}${if app.set_search { "_" } else { "" }}" } else if app.set_search { "search: _" } else { "search settings..." }
-            let s_st = v.style(ui.Style { bg: .Some(ink(p.bg)), border: .Some(ink(if app.set_search { p.accent } else { mix(p.surface, p.text, 20u32) })), border_w: 1.0, color: .Some(ink(if app.set_query.len() > 0u64 || app.set_search { p.text } else { p.muted })), font: mono, animate: true })
-            v.row("set_search:${s_label}", ui.Box { w: ui.Sizing.Fixed { pt: 240.0 }, h: ui.Sizing.Fixed { pt: 22.0 }, style: s_st, pad: ui.Insets.xy(8.0, 0.0), align: ui.Align.Center }) { mut v =>
+            let cw = app.metrics.cell_w / app.font_pt * 13.0
+            let max_sw = clamp_to(w - 220.0, 240.0, 640.0)
+            let s_w = clamp_to(cell_px(s_label, cw) + 8.0, 240.0, max_sw)
+            let s_st = v.style(ui.Style { bg: .Some(ink(p.bg)), border: .Some(ink(if app.set_search { p.accent } else { mix(p.surface, p.text, 20u32) })), border_w: 1.0, color: .Some(ink(if app.set_query.len() > 0u64 || app.set_search { p.text } else { p.muted })), font: mono, animate: true, clip_children: true })
+            v.row("set_search:${s_label}", ui.Box { w: ui.Sizing.Fixed { pt: s_w }, h: ui.Sizing.Fixed { pt: 22.0 }, style: s_st, pad: ui.Insets { left: 8.0, top: 0.0, right: if app.set_query.len() > 0u64 { 0.0 } else { 8.0 }, bottom: 0.0, specified: true }, align: ui.Align.Center, justify: ui.Justify.SpaceBetween }) { mut v =>
                 v.on_click(.SetSearch)
                 v.text("q", s_label, s_st)
+                if app.set_query.len() > 0u64 {
+                    let clr = v.style(ui.Style { color: .Some(ink(p.muted)), hover_color: .Some(ink(p.removed)), font: mono, animate: true })
+                    v.row("clr_q", ui.Box { w: ui.Sizing.Fixed { pt: 20.0 }, h: ui.Sizing.Fixed { pt: 20.0 }, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
+                        v.on_click(.ClearSearch)
+                        v.text("x", "×", clr)
+                    }
+                }
             }
             v.row("close_set", ui.Box { w: ui.Sizing.Fixed { pt: 96.0 }, h: ui.Sizing.Fixed { pt: 22.0 }, style: btn, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
                 v.on_click(.ShutSettings)
@@ -1352,6 +1363,7 @@ fn snow_layer(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let half_h = h * 0.5
     let t = (app.fx.now / 16_000_000u64).to_f32()
     let tone = cur_pal(app).text
+    let frost = cur_pal(app).accent
     v.col("snow", ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h } }) { mut v =>
         for i in 0u64..28u64 {
             let seed_x = ((i * 7919u64 + 137u64) % 997u64).to_f32() / 997.0
@@ -1360,11 +1372,14 @@ fn snow_layer(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             let raw_y = seed_y * half_h + t * speed
             let y = raw_y - (raw_y / half_h).to_u64().to_f32() * half_h
             let sway = ((i * 43u64).to_f32() + t * 0.05) % 6.28
-            let drift = (if sway < 3.14 { sway - 1.57 } else { 4.71 - sway }) * 8.0
+            let gust_phase = (t * 0.012) % 6.28
+            let gust = (if gust_phase < 3.14 { gust_phase - 1.57 } else { 4.71 - gust_phase }) * 3.0
+            let drift = (if sway < 3.14 { sway - 1.57 } else { 4.71 - sway }) * 8.0 + gust
             let x = seed_x * w + drift
             let fade = 1.0 - (y / half_h)
             let sz: f32 = if i % 3u64 == 0u64 { 3.5 } else { 2.5 }
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, sz, sz), fill: ui.Color.from_rgb(tone, 0.55 * fade) })
+            let col = if i % 4u64 == 0u64 { frost } else { tone }
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, sz, sz), fill: ui.Color.from_rgb(col, 0.55 * fade) })
         }
     }
 }
@@ -2271,6 +2286,11 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
         }
         .SetSearch => {
             app.set_search = !app.set_search
+            app.dirty = true
+        }
+        .ClearSearch => {
+            app.set_query = ""
+            app.set_search = false
             app.dirty = true
         }
         .AutoUpdate => {
@@ -3270,7 +3290,7 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             if scrambling(after, app.lim_ns) || scrambling(after, app.shell_ns) || scrambling(after, app.bar_ns) {
                 if after / 33_000_000u64 != drawn_at / 33_000_000u64 { app.dirty = true }
             }
-            if app.snow_on && after - drawn_at >= 33_000_000u64 {
+            if app.snow_on && after - drawn_at >= 50_000_000u64 {
                 drawn_at = after
                 app.dirty = true
             }
@@ -3524,6 +3544,7 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         tokens: "",
         tab_mem: "",
         lim_pick: 0u64,
+        lim_mtime: 0u64,
         asking: 0u64,
         ask_id: 0u64,
         paste_lines: 0u64,

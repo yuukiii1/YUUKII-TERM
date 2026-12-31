@@ -43,21 +43,25 @@ pub fn phase(now: u64, at: u64, length: u64) -> Option<f32> {
 }
 
 /// How far the entrance of item `n` of a menu is, 0 to 1: 150 ms with ease-out, each item 30 ms after the one before.
-pub const FADE_NS: u64 = 200_000_000u64;
+pub const FADE_NS: u64 = 200_000_000u64
+/// Exit duration is 20% shorter than entrance (160 ms vs 200 ms).
+pub const FADE_OUT_NS: u64 = 160_000_000u64
 
-/// How much of a thing shows, 0 to 1: it comes in, stays, and goes out before `end`.
+/// How much of a thing shows, 0 to 1: it comes in, stays, and goes out 20% faster before `end`.
 pub fn fade(now: u64, start: u64, end: u64) -> f32 {
     if now < start || now >= end { return 0.0 }
     let in_ns = now - start
     let out_ns = end - now
-    let near = if in_ns < out_ns { in_ns } else { out_ns }
-    if near >= FADE_NS { 1.0 } else { (near / 1_000_000u64).to_f32() / (FADE_NS / 1_000_000u64).to_f32() }
+    let in_k: f32 = if in_ns >= FADE_NS { 1.0 } else { (in_ns / 1_000_000u64).to_f32() / (FADE_NS / 1_000_000u64).to_f32() }
+    let out_k: f32 = if out_ns >= FADE_OUT_NS { 1.0 } else { (out_ns / 1_000_000u64).to_f32() / (FADE_OUT_NS / 1_000_000u64).to_f32() }
+    if in_k < out_k { in_k } else { out_k }
 }
 
-/// What is left of a thing that was closed at `from`: 1 falls to 0. Nothing at `from` 0.
+/// What is left of a thing that was closed at `from`: 1 falls to 0 in `FADE_OUT_NS` (20% shorter).
 pub fn left_of(now: u64, from: u64) -> f32 {
-    if from == 0u64 || now < from || now >= from + FADE_NS { return 0.0 }
-    1.0 - ((now - from) / 1_000_000u64).to_f32() / (FADE_NS / 1_000_000u64).to_f32()
+    if from == 0u64 || now < from || now >= from + FADE_OUT_NS { return 0.0 }
+    let p = ((now - from) / 1_000_000u64).to_f32() / (FADE_OUT_NS / 1_000_000u64).to_f32()
+    1.0 - p * p
 }
 
 pub fn entered(fx: Fx, n: u64) -> f32 {

@@ -174,35 +174,30 @@ fn logo_view(app: App, mut v: ui.View<Msg>) {
     }
 }
 
-/// The whole window while the app starts.
+/// The whole window while the app starts (single paint_rect canvas: avoids thousands of UI Box nodes).
 fn splash_view(app: App, mut v: ui.View<Msg>) {
     let p = cur_pal(app)
     let page = v.style(ui.Style { bg: .Some(ink(p.bg)) })
-    let inks = v.style(ui.Style { bg: .Some(ink(p.text)) })
-    let flakes = v.style(ui.Style { bg: .Some(ink(p.accent)) })
     let by_w = app.win_w / SPLASH_W.to_f32()
     let by_h = app.win_h / 62.0
     let fit = if by_w < by_h { by_w } else { by_h }
     let step: f32 = if fit < 2.0 { 2.0 } else if fit > 10.0 { 10.0 } else { fit }
     let gap = step * 0.18
+    let dot = step - gap
     let grid = splash_cells(app.splash_ms)
+    let ink_c = ui.Color.from_rgb(p.text, 1.0)
+    let flake_c = ui.Color.from_rgb(p.accent, 1.0)
+    let cw = SPLASH_W.to_f32() * step
+    let ch = SPLASH_H.to_f32() * step
     v.col("splash", ui.Box { w: ui.Sizing.Fixed { pt: app.win_w }, h: ui.Sizing.Fixed { pt: app.win_h }, style: page, align: ui.Align.Center, justify: ui.Justify.Center }) { mut v =>
-        v.col("canvas", ui.Box { w: ui.Sizing.Fixed { pt: SPLASH_W.to_f32() * step }, h: ui.Sizing.Fixed { pt: SPLASH_H.to_f32() * step }, gap }) { mut v =>
+        v.col("canvas", ui.Box { w: ui.Sizing.Fixed { pt: cw }, h: ui.Sizing.Fixed { pt: ch } }) { mut v =>
             for y in 0u64..SPLASH_H {
-                v.row("y${y}", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: step - gap }, gap }) { mut v =>
-                    let empty: u64 = 0u64
-                    for x in 0u64..SPLASH_W {
-                        let tone = grid[y * SPLASH_W + x]
-                        if tone == 0u64 {
-                            empty += 1u64
-                            continue
-                        }
-                        if empty > 0u64 {
-                            v.row("e${x}", ui.Box { w: ui.Sizing.Fixed { pt: empty.to_f32() * step - gap }, h: ui.Sizing.Fill }) { mut v => }
-                            empty = 0u64
-                        }
-                        v.row("d${x}", ui.Box { w: ui.Sizing.Fixed { pt: step - gap }, h: ui.Sizing.Fill, style: if tone == 1u64 { inks } else { flakes } }) { mut v => }
-                    }
+                let py = y.to_f32() * step
+                let row = y * SPLASH_W
+                for x in 0u64..SPLASH_W {
+                    let tone = grid[row + x]
+                    if tone == 0u64 { continue }
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.to_f32() * step, py, dot, dot), fill: if tone == 1u64 { ink_c } else { flake_c } })
                 }
             }
         }

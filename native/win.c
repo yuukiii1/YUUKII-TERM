@@ -768,15 +768,29 @@ static int sample_gpu_pdh(const DWORD *ids, size_t id_count) {
     return cached;
 }
 
-static uint64_t proc_ws_bytes(DWORD pid) {
-    HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
-    if (!hp) hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!hp) return 0;
-    PROCESS_MEMORY_COUNTERS pmc;
-    pmc.cb = sizeof pmc;
-    uint64_t ws = K32GetProcessMemoryInfo(hp, &pmc, sizeof pmc) ? (uint64_t)pmc.WorkingSetSize : 0;
-    CloseHandle(hp);
-    return ws;
+uint64_t yk_file_mtime(const uint8_t *path, size_t len) {
+    if (!path || len == 0) return 0;
+    wchar_t w[1024];
+    int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)path, (int)len, w, 1022);
+    if (n <= 0) return 0;
+    w[n] = 0;
+    WIN32_FILE_ATTRIBUTE_DATA fad;
+    if (!GetFileAttributesExW(w, GetFileExInfoStandard, &fad)) return 0;
+    return ((uint64_t)fad.ftLastWriteTime.dwHighDateTime << 32) | (uint64_t)fad.ftLastWriteTime.dwLowDateTime;
+}
+
+static uint64_t cached_ws_for(const YkSample *cur, const uint64_t *cur_ws, size_t cur_count, DWORD pid) {
+    for (size_t i = 0; i < cur_count; i++) {
+        if (cur[i].pid == pid) return cur_ws[i];
+    }
+    return 0;
+}
+
+static uint64_t cached_created_for(const YkSample *cur, const uint64_t *cur_ct, size_t cur_count, DWORD pid) {
+    for (size_t i = 0; i < cur_count; i++) {
+        if (cur[i].pid == pid) return cur_ct[i];
+    }
+    return 0;
 }
 
 uint64_t yk_sys_stats(uint8_t *out, size_t cap) {
@@ -818,6 +832,8 @@ uint64_t yk_sys_stats(uint8_t *out, size_t cap) {
     }
 
     static YkSample cur[512];
+    static uint64_t cur_ws[512];
+    static uint64_t cur_ct[512];
     size_t cur_count = 0;
     uint64_t total_ws = 0;
     double cpu_delta_100ns = 0.0;
@@ -828,10 +844,14 @@ uint64_t yk_sys_stats(uint8_t *out, size_t cap) {
         if (!hp) continue;
         PROCESS_MEMORY_COUNTERS pmc;
         pmc.cb = sizeof pmc;
-        if (K32GetProcessMemoryInfo(hp, &pmc, sizeof pmc)) total_ws += (uint64_t)pmc.WorkingSetSize;
+        uint64_t ws = K32GetProcessMemoryInfo(hp, &pmc, sizeof pmc) ? (uint64_t)pmc.WorkingSetSize : 0;
+        total_ws += ws;
         FILETIME ct, et, kt, ut;
-        uint64_t cpu = 0;
-        if (GetProcessTimes(hp, &ct, &et, &kt, &ut)) cpu = ft_to_u64(kt) + ft_to_u64(ut);
+        uint64_t cpu = 0, created = 0;
+        if (GetProcessTimes(hp, &ct, &et, &kt, &ut)) {
+            cpu = ft_to_u64(kt) + ft_to_u64(ut);
+            created = ft_to_u64(ct);
+        }
         IO_COUNTERS ioc;
         uint64_t io = 0;
         if (GetProcessIoCounters(hp, &ioc)) io = (uint64_t)ioc.ReadTransferCount + (uint64_t)ioc.WriteTransferCount;
@@ -839,6 +859,8 @@ uint64_t yk_sys_stats(uint8_t *out, size_t cap) {
         cur[cur_count].pid = ids[i];
         cur[cur_count].cpu100ns = cpu;
         cur[cur_count].io = io;
+        cur_ws[cur_count] = ws;
+        cur_ct[cur_count] = created;
         for (size_t j = 0; j < g_prev_count; j++) {
             if (g_prev_samples[j].pid == ids[i]) {
                 if (cpu >= g_prev_samples[j].cpu100ns) cpu_delta_100ns += (double)(cpu - g_prev_samples[j].cpu100ns);
@@ -884,21 +906,14 @@ uint64_t yk_sys_stats(uint8_t *out, size_t cap) {
         snprintf(io_buf, sizeof io_buf, "%.0f KB/s", bps / 1024.0);
     }
 
-    // Direct shell children sorted by creation time.
+    // Direct shell children sorted by cached creation time (zero extra OpenProcess calls).
     typedef struct { DWORD pid; uint64_t created; const wchar_t *name; } YkShell;
     YkShell shs[64];
     size_t sh_count = 0;
     for (size_t i = 0; i < pcount && sh_count < 64; i++) {
         if (procs[i].ppid != me || !is_shell_name(procs[i].name)) continue;
-        uint64_t created = 0;
-        HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, procs[i].pid);
-        if (hp) {
-            FILETIME ct, et, kt, ut;
-            if (GetProcessTimes(hp, &ct, &et, &kt, &ut)) created = ft_to_u64(ct);
-            CloseHandle(hp);
-        }
         shs[sh_count].pid = procs[i].pid;
-        shs[sh_count].created = created;
+        shs[sh_count].created = cached_created_for(cur, cur_ct, cur_count, procs[i].pid);
         shs[sh_count].name = procs[i].name;
         sh_count++;
     }
@@ -915,7 +930,7 @@ uint64_t yk_sys_stats(uint8_t *out, size_t cap) {
     tab_mems[0] = 0;
     for (size_t s = 0; s < sh_count && bt < 64; s++) {
         int b1 = 0, t1 = 0;
-        uint64_t tab_ws = proc_ws_bytes(shs[s].pid);
+        uint64_t tab_ws = cached_ws_for(cur, cur_ws, cur_count, shs[s].pid);
         DWORD q[200];
         size_t qh = 0, qt = 0;
         for (size_t i = 0; i < pcount && qt < 200; i++) {
@@ -924,7 +939,7 @@ uint64_t yk_sys_stats(uint8_t *out, size_t cap) {
         while (qh < qt) {
             size_t idx = q[qh++];
             const wchar_t *nm = procs[idx].name;
-            tab_ws += proc_ws_bytes(procs[idx].pid);
+            tab_ws += cached_ws_for(cur, cur_ws, cur_count, procs[idx].pid);
             if (_wcsicmp(nm, shs[s].name) != 0 && _wcsicmp(nm, L"conhost.exe") != 0) b1 = 1;
             if (!t1) {
                 if (_wcsicmp(nm, L"claude.exe") == 0) t1 = 1;

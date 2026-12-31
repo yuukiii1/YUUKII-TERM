@@ -13,6 +13,7 @@ extern service Native {
     fn yk_frame_at(ms: u64) -> u32 = "yk_frame_at"
     fn yk_frame(i: u32, mut out: [u8]) -> u32 = "yk_frame"
     fn yk_trim_ws() -> u32 = "yk_trim_ws"
+    fn yk_file_mtime(path: [u8]) -> u64 = "yk_file_mtime"
     fn yk_sys_stats(mut out: [u8]) -> u64 = "yk_sys_stats"
     fn yk_sys_dark() -> u32 = "yk_sys_dark"
     fn yk_context_menu(enable: u32) -> u32 = "yk_context_menu"
@@ -29,6 +30,10 @@ extern service Native {
     fn yk_drag_preview(show: u32, label: [u8]) -> u32 = "yk_drag_preview"
     fn yk_dock_at_cursor(dir: [u8], shell: u32) -> u32 = "yk_dock_at_cursor"
     fn yk_take_docked(mut out: [u8]) -> u64 = "yk_take_docked"
+}
+
+fn file_mtime(path: str) -> u64 needs { Native } {
+    Native.yk_file_mtime(std.bytes.of_str(path).view_of())
 }
 
 /// Returns native process-tree stats `C:n%  R:mem  G:-  S:speed#busy#tools` with zero PowerShell/WMI overhead.

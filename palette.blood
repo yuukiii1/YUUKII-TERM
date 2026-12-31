@@ -107,7 +107,7 @@ fn palette_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let p = cur_pal(app)
     let mono = ui.Font { face: app.face, size_pt: 13.0, explicit_face: true }
     let open = entered(app.fx, 0u64)
-    let page = v.style(ui.Style { opacity: open, bg: .Some(ink(p.bg)), color: .Some(ink(p.text)), font: mono, clip_children: true })
+    let page = v.style(ui.Style { scale: 0.95 + 0.05 * open, opacity: open, bg: .Some(ink(p.bg)), color: .Some(ink(p.text)), font: mono, clip_children: true })
     let card = v.style(ui.Style { bg: .Some(ink(p.surface)), border: .Some(ink(p.accent)), border_w: 1.0, color: .Some(ink(p.text)), font: mono, clip_children: true })
     let head = v.style(ui.Style { color: .Some(ink(p.accent)), font: mono })
     let muted = v.style(ui.Style { color: .Some(ink(p.muted)), font: mono })

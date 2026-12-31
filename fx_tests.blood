@@ -69,8 +69,8 @@ test "a notice fades in and out, and a closed page fades away" {
     let s = 1_000_000_000u64
     assert fade(s, s, 4u64 * s) == 0.0
     assert fade(2u64 * s, s, 4u64 * s) == 1.0
-    assert fade(4u64 * s - 100_000_000u64, s, 4u64 * s) == 0.5
+    assert fade(4u64 * s - 80_000_000u64, s, 4u64 * s) == 0.5
     assert fade(4u64 * s, s, 4u64 * s) == 0.0
-    assert left_of(s + 100_000_000u64, s) == 0.5
+    assert left_of(s + 80_000_000u64, s) == 0.75
     assert left_of(s, 0u64) == 0.0
 }
