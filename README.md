@@ -26,7 +26,6 @@
 
 <p align="center">
   <a href="https://github.com/yuukiii1/YUUKII-TERM/releases/latest"><b>↓ Download Yuukii v0.1.6.1 (Windows 11)</b></a>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
 </p>
 
 <p align="center"><img src="docs/brand/readme-divider.svg" width="100%" alt="" /></p>
