@@ -2,8 +2,9 @@
 $ErrorActionPreference = "Stop"
 
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
+$AgentText = Get-Content -Raw (Join-Path $Root "agent.blood")
 $PkgText = Get-Content -Raw (Join-Path $Root "package.blood")
-if ($PkgText -match 'version:\s*"([^"]+)"') { $Version = $Matches[1] } else { $Version = "0.1.0" }
+if ($AgentText -match 'APP_VERSION:\s*str\s*=\s*"([^"]+)"') { $Version = $Matches[1] } elseif ($PkgText -match 'version:\s*"([^"]+)"') { $Version = $Matches[1] } else { $Version = "0.1.0" }
 
 $ExePath = Join-Path $Root "dist\yuukii\yuukii.exe"
 if (-not (Test-Path -LiteralPath $ExePath)) {

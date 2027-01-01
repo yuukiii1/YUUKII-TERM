@@ -36,8 +36,8 @@ FILE_DOCS = {
     # --- ROOT ---
     "package.blood": (
         "root",
-        "Blood package manifest, version 0.1.6, and 28 FFI symbols.",
-        "Package metadata, version '0.1.6', entry 'yuukii.main', 28 yk_* FFI symbol declarations, Windows/macOS link libs, deps (ui, ui.terminal, pty, vt, motion, ui.tokens, bsqlite), and capability grants.",
+        "Blood package manifest, version 0.1.6.1, and 28 FFI symbols.",
+        "Package metadata, version '0.1.6.1', entry 'yuukii.main', 28 yk_* FFI symbol declarations, Windows/macOS link libs, deps (ui, ui.terminal, pty, vt, motion, ui.tokens, bsqlite), and capability grants.",
         "Tells the Blood compiler which packages to link, which OS permissions to allow, and which native C or Objective-C functions exist.",
         "Expanded FFI table to 28 yk_* symbols for custom shaders, image memory freeing, RAM trimming, file mtime, single-pass sys stats, OS dark/light detection, and native menus.",
         "Read first by `blood check`, `blood test`, `blood build`, and `release.py`. Links `native/win.c` on Windows and `native/mac.m` on macOS.",
@@ -103,7 +103,7 @@ FILE_DOCS = {
     "agent.blood": (
         "core",
         "Pure rules for AI agents, SSH, snippets, tunnels, updater, and settings.",
-        "1,209 lines: APP_VERSION ('0.1.6'), UPDATE_SCRIPT, NAV_PS1, NAV_SH, NAV_CMD, Snippet/Tunnel parsers, format_ssh_entry, parse_ssh_config, is_suspicious_paste, CLAUDE_STATUS, AGY_STATUS, Settings read/write JSON, E2EE/vault scripts.",
+        "1,209 lines: APP_VERSION ('0.1.6.1'), UPDATE_SCRIPT, NAV_PS1, NAV_SH, NAV_CMD, Snippet/Tunnel parsers, format_ssh_entry, parse_ssh_config, is_suspicious_paste, CLAUDE_STATUS, AGY_STATUS, Settings read/write JSON, E2EE/vault scripts.",
         "Implements all pure text/data logic without touching the window directly: cross-shell ls/lsi navigator scripts, ClickFix paste guard, AI usage JSON parsing, SSH config parsing, and settings persistence.",
         "Added `format_ssh_entry` (raw IP, ssh user@ip, alias ip), rewritten streaming `UPDATE_SCRIPT` with byte-accurate progress to `update-status.txt`, and pure Blood JSON parsing without external jq.",
         "Called by `main.blood`, `host.blood`, and verified by `agent_tests.blood`.",
@@ -399,7 +399,7 @@ FILE_DOCS = {
         "Inno Setup 6.7 fallback installer script (modern dark themed).",
         "165 lines defining per-user install, Cascadia Mono, lowercase voice, shortcuts, optional HKCU PATH, and clean uninstall.",
         "Backup installer path if someone builds with Inno Setup instead of MSVC.",
-        "Synced version string to `0.1.6`.",
+        "Synced version string to `0.1.6.1`.",
         "Built by `installer/windows/build_installer.ps1`; uses `wizard-*.bmp`.",
     ),
     "installer/windows/build_installer.ps1": (
@@ -910,7 +910,7 @@ def build_directory_data():
 FAQ_ITEMS = [
     ("General", "What is Yuukii?", "Yuukii is a native Windows 11 terminal built with <strong>Blood 0.0.27</strong>, Win32 C, and Direct3D 11 HLSL. Tagline: <strong>Cleared for takeoff. No TERMINAL delay.</strong> It combines fast tabs, spiral splits, a live git diff panel, cross-shell <code>ls</code>/<code>lsi</code> navigation, SSH host bookmarks, snippets, and optional AI agent quota meters in a single lightweight app."),
     ("General", "Is Yuukii only for AI agents?", "No. Yuukii is a general-purpose terminal first. AI agent features (Claude Code, Codex, agy lamps and quota bars) stay hidden or quiet when you do not run an AI tool in the bottom bar."),
-    ("General", "How do I install Yuukii on Windows?", "Download <code>yuukii-0.1.6-installer-win64.exe</code> from GitHub Releases and run it. You can also download <code>yuukii-0.1.6-win64.zip</code>, extract the whole folder, keep <code>vcruntime140.dll</code> next to <code>yuukii.exe</code>, and run it."),
+    ("General", "How do I install Yuukii on Windows?", "Download <code>yuukii-0.1.6.1-installer-win64.exe</code> from GitHub Releases and run it. You can also download <code>yuukii-0.1.6.1-win64.zip</code>, extract the whole folder, keep <code>vcruntime140.dll</code> next to <code>yuukii.exe</code>, and run it."),
     ("General", "Why does Windows show SmartScreen ('Windows protected your PC')?", "Because Yuukii is currently unsigned while SignPath Foundation open-source code signing is planned. Click <strong>More info</strong>, then <strong>Run anyway</strong>."),
     ("General", "Does Yuukii support macOS or Linux?", "macOS is marked <strong>coming soon</strong>. The repository already includes <code>native/mac.m</code>, <code>macos-build-kit/</code>, and <code>installer/macos/</code> scaffolds, but native macOS binary distribution awaits upstream Blood macOS toolchain parity. Linux/iOS/Android users can use the optional <code>sync/mobile-remote.py</code> web companion."),
     ("General", "How does Yuukii auto-update?", "Yuukii checks GitHub Releases for newer tags. Starting in <strong>v0.1.5</strong>, it streams the installer with live byte-accurate percentage in a full-width bottom bar (<code>downloading vX.Y.Z... 42%</code>), then launches the installer directly from Yuukii's own foreground GUI process."),
@@ -1077,7 +1077,7 @@ def render():
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>yuukii documentation — Cleared for takeoff. No TERMINAL delay.</title>
-<meta name="description" content="Complete technical and user documentation for Yuukii v0.1.6: every repository file, Blood 0.0.28 limits, architecture, FAQ, keybindings, and settings.">
+<meta name="description" content="Complete technical and user documentation for Yuukii v0.1.6.1: every repository file, Blood 0.0.28 limits, architecture, FAQ, keybindings, and settings.">
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="docs.css">
 <script defer src="/_vercel/insights/script.js"></script>
@@ -1089,7 +1089,7 @@ def render():
   <a class="d-brand" href="./"><img src="mark.svg" alt=""><span>yuukii</span></a>
   <span class="d-bar-label">DOCUMENTATION</span>
   <span class="d-bar-title">Yuukii Documentation</span>
-  <span class="d-bar-ver">v0.1.6</span>
+  <span class="d-bar-ver">v0.1.6.1</span>
   <div class="d-bar-search">
     <input id="global-search" type="search" placeholder="Search files, Blood limits, FAQ... (/)" aria-label="Search documentation">
     <button type="button" class="d-search-clear" id="search-clear" aria-label="Clear search">×</button>
@@ -1147,7 +1147,7 @@ def render():
         </div>
       </div>
       <div class="d-stats">
-        <div class="d-stat"><div class="d-stat-val">v0.1.6</div><div class="d-stat-lbl">Current Release</div></div>
+        <div class="d-stat"><div class="d-stat-val">v0.1.6.1</div><div class="d-stat-lbl">Current Release</div></div>
         <div class="d-stat"><div class="d-stat-val">{total_files}</div><div class="d-stat-lbl">Tracked Files</div></div>
         <div class="d-stat"><div class="d-stat-val">{total_lines:,}</div><div class="d-stat-lbl">Source Lines</div></div>
         <div class="d-stat"><div class="d-stat-val">66 / 66</div><div class="d-stat-lbl">Blood Unit Tests</div></div>
@@ -1181,7 +1181,7 @@ def render():
 
     <section class="d-sec" id="blood-limits">
       <h2>How Much We Pushed Blood <small>Real limits hit in 0.0.27–0.0.28 &amp; workarounds</small></h2>
-      <p class="muted">Every row below documents an actual compiler, renderer, or runtime limit we hit while building Yuukii v0.1.6—and how we engineered around it with zero feature loss.</p>
+      <p class="muted">Every row below documents an actual compiler, renderer, or runtime limit we hit while building Yuukii v0.1.6.1—and how we engineered around it with zero feature loss.</p>
       <div class="d-table-wrap">
         <table class="d-table">
           <thead><tr><th>Limit Hit</th><th>Symptom / Ceiling</th><th>How We Solved It</th><th>File</th></tr></thead>
@@ -1247,8 +1247,8 @@ def render():
       <h3>Build &amp; Release Pipeline</h3>
       <ol>
         <li><strong>Type-check &amp; test:</strong> <code>blood check</code> and <code>blood test</code> run 64 unit tests across 9 test files.</li>
-        <li><strong>Portable bundle:</strong> <code>python release.py</code> builds release binary, embeds <code>yuukii.ico</code>, removes console window, copies <code>vcruntime140.dll</code>, and creates <code>dist/yuukii-0.1.6-win64.zip</code>.</li>
-        <li><strong>Native installer:</strong> <code>powershell -File installer/windows-custom/build.ps1</code> compiles <code>setup.c</code> + <code>setup.rc</code> (embedding the zip) into <code>dist/yuukii-0.1.6-installer-win64.exe</code>.</li>
+        <li><strong>Portable bundle:</strong> <code>python release.py</code> builds release binary, embeds <code>yuukii.ico</code>, removes console window, copies <code>vcruntime140.dll</code>, and creates <code>dist/yuukii-0.1.6.1-win64.zip</code>.</li>
+        <li><strong>Native installer:</strong> <code>powershell -File installer/windows-custom/build.ps1</code> compiles <code>setup.c</code> + <code>setup.rc</code> (embedding the zip) into <code>dist/yuukii-0.1.6.1-installer-win64.exe</code>.</li>
         <li><strong>Website &amp; docs:</strong> <code>python site/build.py</code> extracts <code>frames.js</code>, <code>splash-data.js</code>, copies shots + installers, and rebuilds <code>site/docs.html</code>.</li>
       </ol>
     </section>
@@ -1373,7 +1373,7 @@ python site/build.py                            # rebuild site + docs.html</pre>
     </section>
 
     <footer class="d-foot">
-      <span>yuukii v0.1.6 · MIT License · Cleared for takeoff. No TERMINAL delay.</span>
+      <span>yuukii v0.1.6.1 · MIT License · Cleared for takeoff. No TERMINAL delay.</span>
       <span>Built with <a href="https://github.com/anomalyco/blood" target="_blank" rel="noopener">Blood 0.0.28</a> · <a href="https://github.com/yuukiii1/YUUKII-TERM" target="_blank" rel="noopener">GitHub</a></span>
     </footer>
   </main>

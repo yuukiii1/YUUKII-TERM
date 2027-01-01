@@ -140,3 +140,9 @@ test "the status line of Claude Code has a full path that Bash and PowerShell bo
 test "a solid bar takes black text on a light color and white on a dark one" {
     assert on_color(0xFFB000u32) == 0x000000u32 && on_color(0x402000u32) == 0xFFFFFFu32
 }
+
+test "nav.ps1 stays pure ascii for windows powershell 5.1" {
+    for c in NAV_PS1.chars() {
+        assert (c >= ' ' && c <= '~') || c == '\n' || c == '\r' || c == '\t'
+    }
+}

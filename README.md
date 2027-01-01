@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yuukiii1/YUUKII-TERM/releases/latest"><img alt="release 0.1.6" src="https://img.shields.io/badge/release-0.1.6-7AA2F7?style=flat-square&labelColor=181A1F" /></a>
+  <a href="https://github.com/yuukiii1/YUUKII-TERM/releases/latest"><img alt="release 0.1.6.1" src="https://img.shields.io/badge/release-0.1.6.1-7AA2F7?style=flat-square&labelColor=181A1F" /></a>
   <img alt="platform Windows 11" src="https://img.shields.io/badge/Windows%2011-native-3FD07A?style=flat-square&labelColor=181A1F" />
   <img alt="macOS coming soon" src="https://img.shields.io/badge/macOS-coming%20soon-9A9FAA?style=flat-square&labelColor=181A1F" />
   <img alt="tests 63/63 passing" src="https://img.shields.io/badge/tests-63%2F63-3FD07A?style=flat-square&labelColor=181A1F" />
@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yuukiii1/YUUKII-TERM/releases/latest"><b>↓ Download Yuukii v0.1.6 (Windows 11)</b></a>
+  <a href="https://github.com/yuukiii1/YUUKII-TERM/releases/latest"><b>↓ Download Yuukii v0.1.6.1 (Windows 11)</b></a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="https://yuukii-term.vercel.app"><b>↗ Website</b></a>
 </p>
@@ -64,7 +64,7 @@ Where Yuukii stands next to popular Windows terminals:
 
 ## features
 
-Every feature ships in `v0.1.6` today.
+Every feature ships in `v0.1.6.1` today.
 
 ### 1. vertical & top bar tabs
 Switch between a folding vertical sidebar rail (full names + per-tab RAM) and a sleek horizontal top bar (`tabs_top: true`) for 100% terminal width. Middle-click closes any tab; drag a tab outside to tear it into a new window.
@@ -119,21 +119,21 @@ Every theme meets 4.5:1 contrast with optional OS dark/light sync. The installer
 ## install
 
 ### Windows 11 (recommended)
-Download **`yuukii-0.1.6-installer-win64.exe`** from [Releases](https://github.com/yuukiii1/YUUKII-TERM/releases/latest) and run it.
+Download **`yuukii-0.1.6.1-installer-win64.exe`** from [Releases](https://github.com/yuukiii1/YUUKII-TERM/releases/latest) and run it.
 - Frameless native Win32 installer (no Electron, no WebView2).
 - Bundles `fastfetch.exe`, `oh-my-posh.exe`, and `lua55.dll`.
 - Registers Start Menu shortcut, optional `HKCU` `PATH`, Windows Explorer **"Open in Yuukii"** right-click menu (`--run` for `.ps1`, `.bat`, `.cmd`, `.sh`, `.py`, `.js`, `.ts`, `.rs`, `.go`, `.rb`, `.lua`), and clean `--uninstall`.
 
 ### Portable zip
-Download **`yuukii-0.1.6-win64.zip`** from [Releases](https://github.com/yuukiii1/YUUKII-TERM/releases/latest), unzip, and run `yuukii.exe`.
+Download **`yuukii-0.1.6.1-win64.zip`** from [Releases](https://github.com/yuukiii1/YUUKII-TERM/releases/latest), unzip, and run `yuukii.exe`.
 
 ### Build from source
 ```powershell
 $env:Path = "$env:LOCALAPPDATA\Programs\Blood\bin;$env:Path"
 blood check
 blood test                                          # 63/63 passing
-python release.py                                   # dist/yuukii-0.1.6-win64.zip
-powershell -File installer/windows-custom/build.ps1 # dist/yuukii-0.1.6-installer-win64.exe
+python release.py                                   # dist/yuukii-0.1.6.1-win64.zip
+powershell -File installer/windows-custom/build.ps1 # dist/yuukii-0.1.6.1-installer-win64.exe
 ```
 
 ## macOS

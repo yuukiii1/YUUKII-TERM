@@ -1,6 +1,6 @@
 Package {
     name: "yuukii"
-    version: "0.1.6"
+    version: "0.1.6+1"
     src: "."
     entry: "yuukii.main"
     ffi: Ffi {

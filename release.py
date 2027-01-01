@@ -97,7 +97,8 @@ def find_ohmyposh():
 
 
 def run():
-    version = re.search(r'version: "([^"]+)"', io.open('package.blood', encoding='utf-8').read()).group(1)
+    agent_match = re.search(r'APP_VERSION:\s*str\s*=\s*"([^"]+)"', io.open('agent.blood', encoding='utf-8').read())
+    version = agent_match.group(1) if agent_match else re.search(r'version: "([^"]+)"', io.open('package.blood', encoding='utf-8').read()).group(1)
     blood = os.path.join(os.environ['LOCALAPPDATA'], 'Programs', 'Blood', 'bin', 'blood.exe')
     folder = os.path.join('dist', 'yuukii')
     shutil.rmtree('dist', ignore_errors=True)
