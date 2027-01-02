@@ -461,7 +461,7 @@ fn validate_settings_json(text: str) -> str {
 pub const CLAUDE_SETTINGS: str = r#"{"preferredNotifChannel":"terminal_bell"}"#
 
 pub const REPO_URL: str = "https://github.com/yuukiii1/YUUKII-TERM"
-pub const APP_VERSION: str = "0.1.6.1"
+pub const APP_VERSION: str = "0.1.6.2"
 
 /// Hidden PowerShell script that checks GitHub Releases for a newer installer and streams it with live percent progress.
 /// Writes structured status (`downloading|tag|pct`, `launch|tag|path`, `latest|tag|0`, `error|msg|0`) to `%APPDATA%\yuukii\update-status.txt`
@@ -469,7 +469,7 @@ pub const APP_VERSION: str = "0.1.6.1"
 pub const UPDATE_SCRIPT: str = r#"$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $statusFile = Join-Path $env:APPDATA 'yuukii\update-status.txt'
-$cur = 'v0.1.6.1'
+$cur = 'v0.1.6.2'
 try {
     $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/yuukiii1/YUUKII-TERM/releases/latest' -Headers @{ 'User-Agent' = 'Yuukii-Updater' }
     $tag = [string]$rel.tag_name
@@ -980,7 +980,7 @@ pub const UI_LINES: u64 = 16u64
 pub const UI_DEFAULT: u64 = 31u64
 
 /// The choices that stay after a restart.
-pub struct Settings { theme: u64, theme_name_str: str, font: u64, shell: u64, shell_name_str: str, motion: bool, sidebar: bool, notify: bool, list: u64, panel: u64, effects: u64, image: str, auto_panel: bool, fetch: bool, cursor: u64, font_family: u64, ui_flags: u64, tabs_top: bool, notify_secs: u64, prompt: str, smooth: bool, bg_opacity: u64, cmd_fade_pct: u64, theme_sync: bool, ligatures: bool, cmd_notice_secs: u64, dropdown_hotkey: str, dropdown_height: u64, colors: CustomColors, shortcuts: Vec<str>, win_w: u64, win_h: u64 }
+pub struct Settings { theme: u64, theme_name_str: str, font: u64, shell: u64, shell_name_str: str, motion: bool, sidebar: bool, notify: bool, list: u64, panel: u64, effects: u64, image: str, auto_panel: bool, fetch: bool, cursor: u64, font_family: u64, ui_flags: u64, tabs_top: bool, notify_secs: u64, prompt: str, smooth: bool, bg_opacity: u64, cmd_fade_pct: u64, theme_sync: bool, ligatures: bool, cmd_notice_secs: u64, dropdown_hotkey: str, dropdown_height: u64, colors: CustomColors, shortcuts: Vec<str>, win_w: u64, win_h: u64, clickfix_guard: bool, osc8_links: bool }
 
 /// The percent of the background picture. It lies over the text, so it stops at 60.
 fn opacity(percent: u64) -> u64 { if percent > 60u64 { 60u64 } else { percent } }
@@ -1149,6 +1149,8 @@ fn read_settings(text: str, base: Settings) -> Settings {
         else if pair[0u64] == "command_fade" { s.effects = flag(s.effects, FX_CMD_FADE, v != "off") }
         else if pair[0u64] == "command_fade_intensity" { let n = number(v, s.cmd_fade_pct); s.cmd_fade_pct = if n > 100u64 { 100u64 } else { n } }
         else if pair[0u64] == "theme_sync" { s.theme_sync = v != "off" }
+        else if pair[0u64] == "clickfix_guard" { s.clickfix_guard = v != "off" }
+        else if pair[0u64] == "osc8_links" { s.osc8_links = v != "off" }
         else if pair[0u64] == "dim_side_cells" { s.effects = flag(s.effects, FX_DIM, v != "off") }
         else if pair[0u64] == "spotlight" { s.effects = flag(s.effects, FX_SPOT, v != "off") }
         else if pair[0u64] == "old_screen" { s.effects = flag(s.effects, FX_CRT, v != "off") }
@@ -1193,7 +1195,7 @@ fn write_settings(s: Settings) -> str {
             extra = "${extra}  \"shortcut_${pair[0u64]}\": ${json_text(pair[1u64])},\n"
         }
     }
-    "{\n  \"theme\": ${json_text(theme_out)},\n  \"font\": ${s.font},\n  \"font_family\": ${json_text(font_label(s.font_family))},\n  \"font_ligatures\": ${s.ligatures},\n  \"cursor\": ${json_text(cursor_name(s.cursor))},\n  \"shell\": ${json_text(shell_out)},\n  \"prompt_theme\": ${json_text(s.prompt)},\n  \"background_image\": ${json_text(s.image)},\n  \"background_opacity\": ${s.bg_opacity},\n  \"tabs_top\": ${s.tabs_top},\n  \"sidebar\": ${s.sidebar},\n  \"sidebar_width\": ${s.list},\n  \"panel_width\": ${s.panel},\n  \"window_width\": ${s.win_w},\n  \"window_height\": ${s.win_h},\n  \"panel_opens_itself\": ${s.auto_panel},\n  \"animations\": ${s.motion},\n  \"smooth_scroll\": ${s.smooth},\n  \"notify\": ${s.notify},\n  \"notification_seconds\": ${s.notify_secs},\n  \"command_notice_seconds\": ${s.cmd_notice_secs},\n  \"dropdown_hotkey\": ${json_text(s.dropdown_hotkey)},\n  \"dropdown_height\": ${s.dropdown_height},\n  \"fast_fetch\": ${s.fetch},\n${extra}  \"show_limits\": ${(s.ui_flags & UI_LIMIT) != 0u64},\n  \"show_usage\": ${(s.ui_flags & UI_USAGE) != 0u64},\n  \"show_clock\": ${(s.ui_flags & UI_CLOCK) != 0u64},\n  \"show_file_name\": ${(s.ui_flags & UI_FILE) != 0u64},\n  \"show_line_counts\": ${(s.ui_flags & UI_LINES) != 0u64},\n  \"cursor_trail\": ${(s.effects & FX_TRAIL) != 0u64},\n  \"soft_blink\": ${(s.effects & FX_BLINK) != 0u64},\n  \"bell_and_success\": ${(s.effects & FX_SWEEP) != 0u64},\n  \"command_fade\": ${(s.effects & FX_CMD_FADE) != 0u64},\n  \"command_fade_intensity\": ${s.cmd_fade_pct},\n  \"theme_sync\": ${s.theme_sync},\n  \"dim_side_cells\": ${(s.effects & FX_DIM) != 0u64},\n  \"spotlight\": ${(s.effects & FX_SPOT) != 0u64},\n  \"old_screen\": ${(s.effects & FX_CRT) != 0u64}\n}\n"
+    "{\n  \"theme\": ${json_text(theme_out)},\n  \"font\": ${s.font},\n  \"font_family\": ${json_text(font_label(s.font_family))},\n  \"font_ligatures\": ${s.ligatures},\n  \"cursor\": ${json_text(cursor_name(s.cursor))},\n  \"shell\": ${json_text(shell_out)},\n  \"prompt_theme\": ${json_text(s.prompt)},\n  \"background_image\": ${json_text(s.image)},\n  \"background_opacity\": ${s.bg_opacity},\n  \"tabs_top\": ${s.tabs_top},\n  \"sidebar\": ${s.sidebar},\n  \"sidebar_width\": ${s.list},\n  \"panel_width\": ${s.panel},\n  \"window_width\": ${s.win_w},\n  \"window_height\": ${s.win_h},\n  \"panel_opens_itself\": ${s.auto_panel},\n  \"animations\": ${s.motion},\n  \"smooth_scroll\": ${s.smooth},\n  \"notify\": ${s.notify},\n  \"notification_seconds\": ${s.notify_secs},\n  \"command_notice_seconds\": ${s.cmd_notice_secs},\n  \"dropdown_hotkey\": ${json_text(s.dropdown_hotkey)},\n  \"dropdown_height\": ${s.dropdown_height},\n  \"fast_fetch\": ${s.fetch},\n${extra}  \"show_limits\": ${(s.ui_flags & UI_LIMIT) != 0u64},\n  \"show_usage\": ${(s.ui_flags & UI_USAGE) != 0u64},\n  \"show_clock\": ${(s.ui_flags & UI_CLOCK) != 0u64},\n  \"show_file_name\": ${(s.ui_flags & UI_FILE) != 0u64},\n  \"show_line_counts\": ${(s.ui_flags & UI_LINES) != 0u64},\n  \"cursor_trail\": ${(s.effects & FX_TRAIL) != 0u64},\n  \"soft_blink\": ${(s.effects & FX_BLINK) != 0u64},\n  \"bell_and_success\": ${(s.effects & FX_SWEEP) != 0u64},\n  \"command_fade\": ${(s.effects & FX_CMD_FADE) != 0u64},\n  \"command_fade_intensity\": ${s.cmd_fade_pct},\n  \"theme_sync\": ${s.theme_sync},\n  \"clickfix_guard\": ${s.clickfix_guard},\n  \"osc8_links\": ${s.osc8_links},\n  \"dim_side_cells\": ${(s.effects & FX_DIM) != 0u64},\n  \"spotlight\": ${(s.effects & FX_SPOT) != 0u64},\n  \"old_screen\": ${(s.effects & FX_CRT) != 0u64}\n}\n"
 }
 
 /// One shell of the last run: its profile, whether Claude Code ran in it, and its folder.

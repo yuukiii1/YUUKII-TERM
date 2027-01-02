@@ -8,7 +8,7 @@
 ; Build via: installer\windows\build_installer.ps1
 
 #ifndef AppVersion
-  #define AppVersion "0.1.6.1"
+  #define AppVersion "0.1.6.2"
 #endif
 
 #define AppName "yuukii"

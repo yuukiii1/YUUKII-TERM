@@ -41,7 +41,7 @@ struct Pane {
 
 /// What a click outside the work area asks for.
 @derive(Copy, Eq)
-enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), CmdFadeIntensity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose, SetDefault, AutoUpdate, OpenRepo, OpenShadersDir, ReloadShaders, ThemeSync, Inspector, ZoomPane, SetSearch, ClearSearch, ToggleSsh, OpenSsh(u64), RunSnippet(u64), OpenSnippets, ExportVault, ImportVault, Broadcast, OpenTunnels, RunTunnel(u64), E2eePush, E2eePull, ToggleTunnels, OpenSshConfig, SshAddFocus, SshAddSave, SshReload }
+enum Msg { Select(u64), Close(u64), NewPane, NextTheme, NextShell, Section(u64), ZoomIn, ZoomOut, ZoomReset, Motion, CodePanel, Waiting, Sidebar, Themes, Theme(u64), AskYes, AskNo, Worktree, Notify, OpenSettings, Limits, Win(u64), Effect(u64), Cursor, FontPick(u64), UiToggle(u64), BgPick, BgClear, PanelAuto, Fetch, ShellList, NewShell(u64), PromptTheme, TabsTop, Smooth, Do(Cmd), Run(u64), ShowSettings, ShutSettings, BgOpacity(u64), CmdFadeIntensity(u64), Ligatures, OpenProfiles, OpenThemesDir, DropDown, Detach, CmdNoticeToggle, FindPrev, FindNext, FindCase, FindClose, SetDefault, AutoUpdate, OpenRepo, OpenShadersDir, ReloadShaders, ThemeSync, Inspector, ZoomPane, SetSearch, ClearSearch, ToggleSsh, OpenSsh(u64), RunSnippet(u64), OpenSnippets, ExportVault, ImportVault, Broadcast, OpenTunnels, RunTunnel(u64), E2eePush, E2eePull, ToggleTunnels, OpenSshConfig, SshAddFocus, SshAddSave, SshReload, ClickFixToggle, Osc8Toggle }
 
 /// The draw model. The shell sessions are linear, so `draw` cannot hold them: they sit in a separate list at the same index as `panes`.
 struct App {
@@ -244,6 +244,8 @@ bg_opacity: u64,
     /// Pending OSC 8 URL awaiting confirmation and paste warning text.
     pending_url: str,
     paste_warn: str,
+    clickfix_guard: bool,
+    osc8_links: bool,
     vault_req: u64,
     tunnels: Vec<Tunnel>,
     tunnels_open: bool,
@@ -1096,38 +1098,30 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         v.scroll("set_body", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, pad: ui.Insets.xy(24.0, 16.0), gap: 16.0 }) { mut v =>
             v.row("set_grid", ui.Box { w: ui.Sizing.Fill, gap: 16.0 }) { mut v =>
                 v.col("left_col", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, gap: 16.0 }) { mut v =>
-                    v.col("act_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
-                        v.text("lbl", "  commands", muted)
-                        set_choice(app, mut v, "all", "> command palette   Ctrl+Shift+P", row_w, .Do(Cmd.Palette), 0u64)
-                        set_choice(app, mut v, "theme", "> theme: ${p.name}", row_w, .Themes, 1u64)
-                        set_choice(app, mut v, "bg", "> set wallpaper", row_w, .BgPick, 2u64)
-                        if app.bg_path.len() > 0u64 { set_choice(app, mut v, "bgx", "> clear wallpaper", row_w, .BgClear, 2u64) }
-                        if app.set_query.len() == 0u64 || matches("wallpaper opacity", app.set_query) { opacity_slider(app, mut v, row_w) }
-                        set_choice(app, mut v, "posh", "> prompt theme (omp)", row_w, .PromptTheme, 3u64)
-                        set_choice(app, mut v, "tdir", "> open themes/", row_w, .OpenThemesDir, 4u64)
-                        set_choice(app, mut v, "prof", "> edit profiles.json", row_w, .OpenProfiles, 5u64)
-                        set_choice(app, mut v, "snip", "> edit snippets.json", row_w, .OpenSnippets, 5u64)
-                        set_choice(app, mut v, "tunn", "> edit tunnels.json (RDP / NAT)", row_w, .OpenTunnels, 5u64)
-                        set_choice(app, mut v, "bcast", "> broadcast input: ${onoff(app.broadcast)}   Ctrl+Shift+Y", row_w, .Broadcast, 6u64)
-                        set_choice(app, mut v, "quake", "> quake drop-down   ${app.dropdown_hotkey}", row_w, .DropDown, 6u64)
-                        set_choice(app, mut v, "vexp", "> export backup vault (Desktop)", row_w, .ExportVault, 7u64)
-                        set_choice(app, mut v, "vimp", "> import backup vault (Desktop)", row_w, .ImportVault, 7u64)
-                        set_choice(app, mut v, "spush", "> e2ee sync push (sync-config.json)", row_w, .E2eePush, 8u64)
-                        set_choice(app, mut v, "spull", "> e2ee sync pull (sync-config.json)", row_w, .E2eePull, 8u64)
-                        set_choice(app, mut v, "tree", "> new git worktree", row_w, .Worktree, 6u64)
-                        set_choice(app, mut v, "detach", "> detach pane to window", row_w, .Detach, 7u64)
-                        set_choice(app, mut v, "file", "> edit settings.json", row_w, .OpenSettings, 8u64)
-                        set_choice(app, mut v, "insp", "> inspector   Ctrl+Shift+I", row_w, .Inspector, 8u64)
-                        set_choice(app, mut v, "zpane", "> zoom pane   Ctrl+Shift+Enter", row_w, .ZoomPane, 9u64)
-                        set_choice(app, mut v, "def", "> open in yuukii menu: ${onoff(app.ctx_menu_on)}", row_w, .SetDefault, 9u64)
+                    v.col("sec_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+                        v.text("lbl", "  security", muted)
+                        set_choice(app, mut v, "cfix", "> clickfix paste guard: ${onoff(app.clickfix_guard)}", row_w, .ClickFixToggle, 0u64)
+                        set_choice(app, mut v, "osc8", "> osc8 links: ${onoff(app.osc8_links)}", row_w, .Osc8Toggle, 1u64)
+                        set_choice(app, mut v, "vexp", "> export backup vault (Desktop)", row_w, .ExportVault, 2u64)
+                        set_choice(app, mut v, "vimp", "> import backup vault (Desktop)", row_w, .ImportVault, 3u64)
+                        set_choice(app, mut v, "spush", "> e2ee sync push (sync-config.json)", row_w, .E2eePush, 4u64)
+                        set_choice(app, mut v, "spull", "> e2ee sync pull (sync-config.json)", row_w, .E2eePull, 5u64)
                     }
-                    v.col("look_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
-                        v.text("lbl", "  appearance", muted)
-                        set_choice(app, mut v, "shell", "> default shell: ${any_profile_name(app.profile, app.profiles)}", row_w, .NextShell, 0u64)
-                        set_choice(app, mut v, "tabs", "> tab bar: ${if app.tabs_top { "top" } else { "sidebar" }}", row_w, .TabsTop, 1u64)
-                        set_choice(app, mut v, "cursor", "> cursor style: ${if app.cursor == 1u64 { "bar" } else if app.cursor == 2u64 { "underline" } else { "block" }}", row_w, .Cursor, 2u64)
-                        set_choice(app, mut v, "liga", "> ligatures: ${onoff(app.ligatures)}", row_w, .Ligatures, 3u64)
-                        set_choice(app, mut v, "tsync", "> follow system theme: ${onoff(app.theme_sync)}", row_w, .ThemeSync, 4u64)
+                    v.col("work_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+                        v.text("lbl", "  workspace & tools", muted)
+                        set_choice(app, mut v, "all", "> command palette   Ctrl+Shift+P", row_w, .Do(Cmd.Palette), 0u64)
+                        set_choice(app, mut v, "shell", "> default shell: ${any_profile_name(app.profile, app.profiles)}", row_w, .NextShell, 1u64)
+                        set_choice(app, mut v, "tree", "> new git worktree", row_w, .Worktree, 2u64)
+                        set_choice(app, mut v, "detach", "> detach pane to window", row_w, .Detach, 3u64)
+                        set_choice(app, mut v, "zpane", "> zoom pane   Ctrl+Shift+Enter", row_w, .ZoomPane, 4u64)
+                        set_choice(app, mut v, "bcast", "> broadcast input: ${onoff(app.broadcast)}   Ctrl+Shift+Y", row_w, .Broadcast, 5u64)
+                        set_choice(app, mut v, "quake", "> quake drop-down   ${app.dropdown_hotkey}", row_w, .DropDown, 6u64)
+                        set_choice(app, mut v, "insp", "> inspector   Ctrl+Shift+I", row_w, .Inspector, 7u64)
+                        set_choice(app, mut v, "def", "> open in yuukii menu: ${onoff(app.ctx_menu_on)}", row_w, .SetDefault, 8u64)
+                        set_choice(app, mut v, "file", "> edit settings.json", row_w, .OpenSettings, 9u64)
+                        set_choice(app, mut v, "prof", "> edit profiles.json", row_w, .OpenProfiles, 10u64)
+                        set_choice(app, mut v, "snip", "> edit snippets.json", row_w, .OpenSnippets, 11u64)
+                        set_choice(app, mut v, "tunn", "> edit tunnels.json (RDP / NAT)", row_w, .OpenTunnels, 12u64)
                     }
                     v.col("switch_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
                         v.text("lbl", "  behavior", muted)
@@ -1139,15 +1133,28 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                         set_choice(app, mut v, "smooth", "> smooth scroll: ${onoff(app.smooth)}", row_w, .Smooth, 5u64)
                         set_choice(app, mut v, "motion", "> animations: ${onoff(app.motion)}", row_w, .Motion, 6u64)
                     }
-                    v.col("display_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
-                        v.text("lbl", "  status bar", muted)
-                        set_choice(app, mut v, "u_lim", "> quota & ctx: ${onoff((app.ui_flags & UI_LIMIT) != 0u64)}", row_w, .UiToggle(UI_LIMIT), 0u64)
-                        set_choice(app, mut v, "u_use", "> system stats: ${onoff((app.ui_flags & UI_USAGE) != 0u64)}", row_w, .UiToggle(UI_USAGE), 1u64)
-                        set_choice(app, mut v, "u_clk", "> clock: ${onoff((app.ui_flags & UI_CLOCK) != 0u64)}", row_w, .UiToggle(UI_CLOCK), 2u64)
-                        set_choice(app, mut v, "u_fil", "> git branch / file: ${onoff((app.ui_flags & UI_FILE) != 0u64)}", row_w, .UiToggle(UI_FILE), 3u64)
-                        set_choice(app, mut v, "u_lin", "> diff stats (+/-): ${onoff((app.ui_flags & UI_LINES) != 0u64)}", row_w, .UiToggle(UI_LINES), 4u64)
-                    }
                     if !wide {
+                        v.col("look_card_n", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+                            v.text("lbl", "  appearance", muted)
+                            set_choice(app, mut v, "theme_n", "> theme: ${p.name}", row_w, .Themes, 0u64)
+                            set_choice(app, mut v, "tsync_n", "> follow system theme: ${onoff(app.theme_sync)}", row_w, .ThemeSync, 1u64)
+                            set_choice(app, mut v, "tabs_n", "> tab bar: ${if app.tabs_top { "top" } else { "sidebar" }}", row_w, .TabsTop, 2u64)
+                            set_choice(app, mut v, "cursor_n", "> cursor style: ${if app.cursor == 1u64 { "bar" } else if app.cursor == 2u64 { "underline" } else { "block" }}", row_w, .Cursor, 3u64)
+                            set_choice(app, mut v, "liga_n", "> ligatures: ${onoff(app.ligatures)}", row_w, .Ligatures, 4u64)
+                            set_choice(app, mut v, "posh_n", "> prompt theme (omp)", row_w, .PromptTheme, 5u64)
+                            set_choice(app, mut v, "tdir_n", "> open themes/", row_w, .OpenThemesDir, 6u64)
+                            set_choice(app, mut v, "bg_n", "> set wallpaper", row_w, .BgPick, 7u64)
+                            if app.bg_path.len() > 0u64 { set_choice(app, mut v, "bgx_n", "> clear wallpaper", row_w, .BgClear, 7u64) }
+                            if app.set_query.len() == 0u64 || matches("wallpaper opacity", app.set_query) { opacity_slider(app, mut v, row_w) }
+                        }
+                        v.col("display_card_n", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+                            v.text("lbl", "  status bar", muted)
+                            set_choice(app, mut v, "u_lim_n", "> quota & ctx: ${onoff((app.ui_flags & UI_LIMIT) != 0u64)}", row_w, .UiToggle(UI_LIMIT), 0u64)
+                            set_choice(app, mut v, "u_use_n", "> system stats: ${onoff((app.ui_flags & UI_USAGE) != 0u64)}", row_w, .UiToggle(UI_USAGE), 1u64)
+                            set_choice(app, mut v, "u_clk_n", "> clock: ${onoff((app.ui_flags & UI_CLOCK) != 0u64)}", row_w, .UiToggle(UI_CLOCK), 2u64)
+                            set_choice(app, mut v, "u_fil_n", "> git branch / file: ${onoff((app.ui_flags & UI_FILE) != 0u64)}", row_w, .UiToggle(UI_FILE), 3u64)
+                            set_choice(app, mut v, "u_lin_n", "> diff stats (+/-): ${onoff((app.ui_flags & UI_LINES) != 0u64)}", row_w, .UiToggle(UI_LINES), 4u64)
+                        }
                         v.col("fx_card_n", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
                             v.text("lbl", "  shaders & fx", muted)
                             set_choice(app, mut v, "trail_n", "> cursor trail: ${onoff((app.effects & FX_TRAIL) != 0u64)}", row_w, .Effect(FX_TRAIL), 0u64)
@@ -1177,6 +1184,27 @@ fn settings_tab(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                 }
                 if wide {
                     v.col("right_col", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, gap: 16.0 }) { mut v =>
+                        v.col("look_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+                            v.text("lbl", "  appearance", muted)
+                            set_choice(app, mut v, "theme", "> theme: ${p.name}", row_w, .Themes, 0u64)
+                            set_choice(app, mut v, "tsync", "> follow system theme: ${onoff(app.theme_sync)}", row_w, .ThemeSync, 1u64)
+                            set_choice(app, mut v, "tabs", "> tab bar: ${if app.tabs_top { "top" } else { "sidebar" }}", row_w, .TabsTop, 2u64)
+                            set_choice(app, mut v, "cursor", "> cursor style: ${if app.cursor == 1u64 { "bar" } else if app.cursor == 2u64 { "underline" } else { "block" }}", row_w, .Cursor, 3u64)
+                            set_choice(app, mut v, "liga", "> ligatures: ${onoff(app.ligatures)}", row_w, .Ligatures, 4u64)
+                            set_choice(app, mut v, "posh", "> prompt theme (omp)", row_w, .PromptTheme, 5u64)
+                            set_choice(app, mut v, "tdir", "> open themes/", row_w, .OpenThemesDir, 6u64)
+                            set_choice(app, mut v, "bg", "> set wallpaper", row_w, .BgPick, 7u64)
+                            if app.bg_path.len() > 0u64 { set_choice(app, mut v, "bgx", "> clear wallpaper", row_w, .BgClear, 7u64) }
+                            if app.set_query.len() == 0u64 || matches("wallpaper opacity", app.set_query) { opacity_slider(app, mut v, row_w) }
+                        }
+                        v.col("display_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+                            v.text("lbl", "  status bar", muted)
+                            set_choice(app, mut v, "u_lim", "> quota & ctx: ${onoff((app.ui_flags & UI_LIMIT) != 0u64)}", row_w, .UiToggle(UI_LIMIT), 0u64)
+                            set_choice(app, mut v, "u_use", "> system stats: ${onoff((app.ui_flags & UI_USAGE) != 0u64)}", row_w, .UiToggle(UI_USAGE), 1u64)
+                            set_choice(app, mut v, "u_clk", "> clock: ${onoff((app.ui_flags & UI_CLOCK) != 0u64)}", row_w, .UiToggle(UI_CLOCK), 2u64)
+                            set_choice(app, mut v, "u_fil", "> git branch / file: ${onoff((app.ui_flags & UI_FILE) != 0u64)}", row_w, .UiToggle(UI_FILE), 3u64)
+                            set_choice(app, mut v, "u_lin", "> diff stats (+/-): ${onoff((app.ui_flags & UI_LINES) != 0u64)}", row_w, .UiToggle(UI_LINES), 4u64)
+                        }
                         v.col("fx_card", ui.Box { w: ui.Sizing.Fixed { pt: col_w }, style: card, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
                             v.text("lbl", "  shaders & fx", muted)
                             set_choice(app, mut v, "trail", "> cursor trail: ${onoff((app.effects & FX_TRAIL) != 0u64)}", row_w, .Effect(FX_TRAIL), 0u64)
@@ -1437,7 +1465,7 @@ fn tile(app: App, mut v: ui.View<Msg>, k: u64, r: Rect, main: bool, many: bool) 
         v.spring_size()
         if main { shade(mut v, ui.Rect.new(1.0, 1.0, r.w - 2.0, r.h - 2.0), 8u32, p.accent, ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }) }
         // The line is for an AI chat or when zoomed/command badge/broadcast/streaming is shown: a plain idle shell gets the full height.
-        if tool_at(app.claude, k) > 0u64 || app.split_zoom || badge.len() > 0u64 || app.broadcast || app.panes[k].streaming {
+        if has_header(app, k) {
             v.row("head", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: HEAD_H }, style: head, align: ui.Align.Center, pad: ui.Insets.xy(8.0, 0.0), gap: 8.0 }) { mut v =>
                 v.row("title", ui.Box { w: ui.Sizing.Fill }) { mut v =>
                     v.text("t", if many && !main { "${title}  (click)" } else { title }, head)
@@ -1498,9 +1526,14 @@ fn mark_row(mut v: ui.View<Msg>, key: str, text: str, cw: f32, h: f32, st: ui.St
     }
 }
 
-/// The part of a cell that the shell of pane `k` gets: all of it, without the line of an AI chat or zoom/badge header.
+/// True when pane `k` renders its `HEAD_H` header strip above the terminal grid.
+fn has_header(app: App, k: u64) -> bool {
+    tool_at(app.claude, k) > 0u64 || app.split_zoom || app.panes[k].last_cmd_secs > 0u64 || app.broadcast || app.panes[k].streaming
+}
+
+/// The part of a cell that the shell of pane `k` gets: all of it, without the header strip when one is shown.
 fn shell_rect(app: App, k: u64, cell: Rect) -> Rect {
-    if tool_at(app.claude, k) > 0u64 || app.split_zoom || app.panes[k].last_cmd_secs > 0u64 { term_rect(cell) } else { cell }
+    if has_header(app, k) { term_rect(cell) } else { cell }
 }
 
 /// The cell under the cursor of the active pane, from the top left of the work area. Empty when it does not show.
@@ -2115,7 +2148,7 @@ fn flush(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, k: u64, now: u
                     _ => {}
                 },
                 .OpenLink(target) => match target {
-                    .Url(url) => if safe_url(url) {
+                    .Url(url) => if app.osc8_links && safe_url(url) {
                         app.pending_url = url.clone()
                         app.asking = 4u64
                         app.dirty = true
@@ -2153,7 +2186,7 @@ fn flush(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, k: u64, now: u
         if add.len() > 0u64 {
             app.panes[k].state.handle_input(.Paste(add.clone()), now, mut actions)
             // ClickFix / suspicious paste warning + control-char check.
-            if is_suspicious_paste(add) {
+            if app.clickfix_guard && is_suspicious_paste(add) {
                 app.asking = 3u64
                 app.ask_id = k
                 app.paste_lines = 1u64
@@ -2444,6 +2477,16 @@ fn click(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, msg: Msg, now:
             app.lim_ns = now
         }
         .Notify => app.notify = !app.notify,
+        .ClickFixToggle => {
+            app.clickfix_guard = !app.clickfix_guard
+            app.notice = "clickfix paste guard ${onoff(app.clickfix_guard)}"
+            app.dirty = true
+        }
+        .Osc8Toggle => {
+            app.osc8_links = !app.osc8_links
+            app.notice = "osc8 links ${onoff(app.osc8_links)}"
+            app.dirty = true
+        }
         .OpenSettings => open_settings(mut app),
         .OpenProfiles => open_profiles_file(mut app),
         .OpenSnippets => open_snippets_file(mut app),
@@ -2835,6 +2878,9 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
     let helpers: Vec<ui.terminal.LocalSession> = Vec.new<ui.terminal.LocalSession>()
     let diff_at: u64 = 0u64
     let saved_at: u64 = 0u64
+    let last_repeat_key: i32 = 0i32
+    let last_repeat_ns: u64 = 0u64
+    let drop_repeat_text = false
     let open = true
     relayout(mut app, mut shells, start, mut actions, mut sh)
 
@@ -2894,6 +2940,7 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
         // Low-latency poll: drain immediately on output, 1 ms after active input/output, 2 ms during animation, 8 ms idle.
         let wait_ms: u64 = if got { 0u64 } else if now - last_output < 1_500_000_000u64 { 1u64 } else if scene.wants_frame() || app.splash { 2u64 } else { 8u64 }
         let count = sh.poll(wait_ms, mut std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 64u64))
+        let repeat_key_in_batch = false
         for i in 0u64..count {
             let ev = events.get(i)
             let t = std.sys.Clock.now()
@@ -2920,7 +2967,42 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                     app.jump = 0u64
                 }
             }
-            if ev.kind == ui.engine.EV_BLUR { app.focused = false }
+            if ev.kind == ui.engine.EV_BLUR {
+                app.focused = false
+                drop_repeat_text = false
+                last_repeat_ns = 0u64
+            }
+            // Coalesce/throttle key repeat for ALL keys (and their paired EV_TEXT) so releasing any held key stops immediately with no backlog.
+            if ev.kind == ui.engine.EV_KEY {
+                if (ev.mods & ui.engine.MOD_REPEAT) != 0u32 {
+                    let same_key = ev.a == last_repeat_key
+                    if (repeat_key_in_batch && same_key) || (same_key && last_repeat_ns > 0u64 && t - last_repeat_ns < 40_000_000u64) {
+                        drop_repeat_text = true
+                        continue
+                    }
+                    repeat_key_in_batch = true
+                    last_repeat_key = ev.a
+                    last_repeat_ns = t
+                    drop_repeat_text = false
+                } else {
+                    last_repeat_key = ev.a
+                    last_repeat_ns = 0u64
+                    drop_repeat_text = false
+                }
+            } else if ev.kind == ui.engine.EV_TEXT {
+                if drop_repeat_text {
+                    drop_repeat_text = false
+                    continue
+                }
+                if (ev.mods & ui.engine.MOD_REPEAT) != 0u32 {
+                    let same_txt = ev.a == last_repeat_key || ev.b == last_repeat_key
+                    if (repeat_key_in_batch && same_txt) || (same_txt && last_repeat_ns > 0u64 && t - last_repeat_ns < 40_000_000u64) {
+                        continue
+                    }
+                    repeat_key_in_batch = true
+                    last_repeat_ns = t
+                }
+            }
             if app.asking > 0u64 && (ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT) {
                 if ev.kind == ui.engine.EV_KEY && (ev.a == ui.engine.HOST_KEY_ENTER || ev.a == ui.engine.HOST_KEY_ESCAPE) {
                     let answer = if ev.a == ui.engine.HOST_KEY_ENTER { Msg.AskYes } else { Msg.AskNo }
@@ -3166,7 +3248,8 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
             }
             let area = split_area(app)
             let shown = app.layout.shown()
-            let r = term_rect(split_rect_ratio(0u64, shown.len(), area, app.split_ratio))
+            let main_cell = split_rect_ratio(0u64, shown.len(), area, app.split_ratio)
+            let r = match find(app, app.layout.focused()) { .Some(fk) => shell_rect(app, fk, main_cell), .None => main_cell }
             let pop = popup_rect(app)
             let on_pop = pop.w > 0.0 && ptr_x >= pop.x && ptr_x < pop.x + pop.w && ptr_y >= pop.y && ptr_y < pop.y + pop.h
             // A press on a side cell brings that pane to the main place. The shell does not get that press.
@@ -3222,6 +3305,18 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                     flush(mut app, mut shells, k, t, mut actions, mut sh)
                     continue
                 }
+                // Ctrl+C copies when text is selected instead of sending SIGINT to terminate the command.
+                if ev.kind == ui.engine.EV_KEY {
+                    let km_k = ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.current())
+                    if km_k.ctrl && !km_k.alt && !km_k.shift && (ev.a == 99i32 || ev.a == 67i32) && app.panes[k].state.selection is .Some(_) {
+                        app.panes[k].state.handle_input(.Copy, t, mut actions)
+                        flush(mut app, mut shells, k, t, mut actions, mut sh)
+                        app.panes[k].state.selection = .None
+                        app.notice = "copied"
+                        app.dirty = true
+                        continue
+                    }
+                }
                 let ctx = ui.terminal.InputContext { has_selection: app.panes[k].state.selection is .Some(_), overlay_open: !(app.panes[k].state.overlay is .None) }
                 if ui.terminal.translate_host_event(local, app.panes[k].state.metrics, app.panes[k].state.term.size(), ptr_x - r.x, ptr_y - r.y, ctx, "", mut tracker) is .Some(input) {
                     let at_id = app.panes[k].id
@@ -3269,6 +3364,26 @@ fn pump(mut app: App, mut shells: Vec<ui.terminal.LocalSession>, mut sh: ui.Wind
                                 app.find_active = fb.active
                             }
                             app.panes[k].state.overlay = .None
+                            app.dirty = true
+                            continue
+                        }
+                    }
+                    // Shift+Enter inserts a newline instead of submitting (Claude Code, Codex, opencode, PSReadLine, shells).
+                    if ev.kind == ui.engine.EV_KEY && ev.a == ui.engine.HOST_KEY_ENTER {
+                        let km_e = ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.current())
+                        if km_e.shift && !km_e.ctrl && !km_e.alt {
+                            let nl = "\x1b\r"
+                            try { let _ = shells[k].send(std.bytes.of_str(nl).view_of())? } catch { std.sys.IoError { .. } => {} }
+                            if app.broadcast {
+                                let shown_b = app.layout.shown()
+                                for sid in shown_b {
+                                    if sid == app.panes[k].id { continue }
+                                    if find(app, sid) is .Some(ok) {
+                                        try { let _ = shells[ok].send(std.bytes.of_str(nl).view_of())? } catch { std.sys.IoError { .. } => {} }
+                                    }
+                                }
+                            }
+                            app.panes[k].undo_len.clear()
                             app.dirty = true
                             continue
                         }
@@ -3964,11 +4079,11 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 420.0, min_h_pt: 240.0 }
     }
     let init_w: f32 = if headless { WIN_W } else {
-        let s = read_settings(saved_text("${env_or("APPDATA", ".")}\\yuukii\\settings.json"), Settings { theme: OPTION_B, theme_name_str: "yuukii", font: 13u64, shell: 0u64, shell_name_str: "pwsh", motion: true, sidebar: true, notify: true, list: LIST_W.to_u64(), panel: 0u64, effects: FX_DEFAULT, image: "", auto_panel: false, fetch: false, cursor: 0u64, font_family: 0u64, ui_flags: UI_DEFAULT, tabs_top: false, notify_secs: 10u64, prompt: "", smooth: true, bg_opacity: 8u64, cmd_fade_pct: 100u64, theme_sync: false, ligatures: true, cmd_notice_secs: 5u64, dropdown_hotkey: "", dropdown_height: 50u64, colors: empty_colors(), shortcuts: Vec.new<str>(), win_w: WIN_W.to_u64(), win_h: WIN_H.to_u64() })
+        let s = read_settings(saved_text("${env_or("APPDATA", ".")}\\yuukii\\settings.json"), Settings { theme: OPTION_B, theme_name_str: "yuukii", font: 13u64, shell: 0u64, shell_name_str: "pwsh", motion: true, sidebar: true, notify: true, list: LIST_W.to_u64(), panel: 0u64, effects: FX_DEFAULT, image: "", auto_panel: false, fetch: false, cursor: 0u64, font_family: 0u64, ui_flags: UI_DEFAULT, tabs_top: false, notify_secs: 10u64, prompt: "", smooth: true, bg_opacity: 8u64, cmd_fade_pct: 100u64, theme_sync: false, ligatures: true, cmd_notice_secs: 5u64, dropdown_hotkey: "", dropdown_height: 50u64, colors: empty_colors(), shortcuts: Vec.new<str>(), win_w: WIN_W.to_u64(), win_h: WIN_H.to_u64(), clickfix_guard: true, osc8_links: true })
         s.win_w.to_f32()
     }
     let init_h: f32 = if headless { WIN_H } else {
-        let s = read_settings(saved_text("${env_or("APPDATA", ".")}\\yuukii\\settings.json"), Settings { theme: OPTION_B, theme_name_str: "yuukii", font: 13u64, shell: 0u64, shell_name_str: "pwsh", motion: true, sidebar: true, notify: true, list: LIST_W.to_u64(), panel: 0u64, effects: FX_DEFAULT, image: "", auto_panel: false, fetch: false, cursor: 0u64, font_family: 0u64, ui_flags: UI_DEFAULT, tabs_top: false, notify_secs: 10u64, prompt: "", smooth: true, bg_opacity: 8u64, cmd_fade_pct: 100u64, theme_sync: false, ligatures: true, cmd_notice_secs: 5u64, dropdown_hotkey: "", dropdown_height: 50u64, colors: empty_colors(), shortcuts: Vec.new<str>(), win_w: WIN_W.to_u64(), win_h: WIN_H.to_u64() })
+        let s = read_settings(saved_text("${env_or("APPDATA", ".")}\\yuukii\\settings.json"), Settings { theme: OPTION_B, theme_name_str: "yuukii", font: 13u64, shell: 0u64, shell_name_str: "pwsh", motion: true, sidebar: true, notify: true, list: LIST_W.to_u64(), panel: 0u64, effects: FX_DEFAULT, image: "", auto_panel: false, fetch: false, cursor: 0u64, font_family: 0u64, ui_flags: UI_DEFAULT, tabs_top: false, notify_secs: 10u64, prompt: "", smooth: true, bg_opacity: 8u64, cmd_fade_pct: 100u64, theme_sync: false, ligatures: true, cmd_notice_secs: 5u64, dropdown_hotkey: "", dropdown_height: 50u64, colors: empty_colors(), shortcuts: Vec.new<str>(), win_w: WIN_W.to_u64(), win_h: WIN_H.to_u64(), clickfix_guard: true, osc8_links: true })
         s.win_h.to_f32()
     }
     let sh = ui.Window.open(init_w, init_h, "Yuukii", ui.tokens.Theme.Dark, mode)
@@ -4145,6 +4260,8 @@ fn run(shot: Option<str>, demo: bool, theme: u64, show_splash: bool, torn: Optio
         ssh_typing: false,
         pending_url: "",
         paste_warn: "",
+        clickfix_guard: true,
+        osc8_links: true,
         vault_req: 0u64,
         tunnels: Vec.new<Tunnel>(),
         tunnels_open: true,
